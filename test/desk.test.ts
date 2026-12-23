@@ -323,5 +323,6 @@ test("what's stored has no name, password or cookie to read", async () => {
   await problem(office);
   const kept = JSON.stringify([...office.storage.kept]);
   expect(kept).toContain("session");
-  for (const secret of [...SECRET, "refresh-token", "rt-"]) expect(kept).not.toContain(secret);
+  // The last is a renewal's own value. Anything much shorter could be in the sealed text by chance
+  for (const secret of [...SECRET, "refresh-token", "-77aa31"]) expect(kept).not.toContain(secret);
 });
