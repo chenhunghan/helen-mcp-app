@@ -83,10 +83,12 @@ async function authorization(redirectUri = CLAUDE) {
   };
 }
 
-async function assistant(accessToken: string) {
-  const client = new Client({ name: "test", version: "1" });
+/** Speaks the newest protocol both know, or the one that the client's own default is. `speaks` says which. */
+async function assistant(accessToken: string, mode: "auto" | "legacy" = "auto") {
+  const client = new Client({ name: "test", version: "1" }, { versionNegotiation: { mode } });
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers: { Authorization: `Bearer ${accessToken}` } } }));
-  return async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text;
+  const ask = async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text;
+  return Object.assign(ask, { speaks: client.getNegotiatedProtocolVersion() });
 }
 
 describe("the Worker", () => {
@@ -234,6 +236,10 @@ describe("a person with a browser", () => {
 
     const { access_token, refresh_token } = await auth.exchange(new URL(back).searchParams.get("code")!);
     const ask = await assistant(access_token);
+    expect(ask.speaks).toBe("2026-07-28");
+    const older = await assistant(access_token, "legacy");
+    expect(older.speaks).toBe("2025-11-25");
+    expect(await older("electricity_account")).toContain("There's a login for Helen here");
     expect(await ask("electricity_use", { period: "last_7_days" })).toMatch(/^Electricity use, .*: \d+ kWh/);
     expect(await ask("electricity_cost", { period: "last_12_months" })).toMatch(/€[\d.]+ = energy €[\d.]+/);
     expect(helen.passwords).toBe(1);
