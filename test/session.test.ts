@@ -35,14 +35,15 @@ describe("signing in", () => {
     expect(await list(mine)).toHaveProperty("contracts");
   });
 
-  test("says what it is, asks one thing at a time and pauses, but not where Helen leads on", async () => {
+  test("says what it is, asks one thing at a time and pauses, but not where Helen's own pages lead on", async () => {
     const fake = new FakeHelen();
     const waits: number[] = [];
     const mine = new Session({ send: fake.send, now: fake.now, userAgent: "helen-mcp-app/test", wait: async (ms) => void waits.push(ms) });
     await Promise.all([mine.signIn(PERSON), list(mine), list(mine)]);
     expect(new Set(fake.requests.map((r) => r.headers["User-Agent"]))).toEqual(new Set(["helen-mcp-app/test"]));
     expect(fake.atOnce).toBe(1);
-    expect(waits).toEqual(Array(6).fill(1000));
+    // Before the password, and before each thing it reads
+    expect(waits).toEqual(Array(3).fill(1000));
   });
 
   test("keeps neither the username nor the password, and no cookies but the interface's own", async () => {

@@ -1,7 +1,7 @@
 /**
  * One person's sign-in at Oma Helen, and every request made with it. Requests
- * go out one at a time, with a pause, to Helen's own addresses only. Once Helen
- * refuses, nothing more is sent.
+ * go out one at a time, with a pause unless a browser would go on by itself, to
+ * Helen's own addresses only. Once Helen refuses, nothing more is sent.
  *
  * The order of the sign-in's steps follows oma-helen-cli by Caro Hautamäki and
  * others, https://github.com/carohauta/oma-helen-cli
@@ -219,7 +219,8 @@ export class Session {
     let body = fields && new URLSearchParams(fields).toString();
     for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
       const headers = { Accept: "text/html, */*;q=0.5", ...(body !== undefined && { "Content-Type": "application/x-www-form-urlencoded" }) };
-      const reply = await this.#exchange({ step, redirected: hops > 0, method, url, timeoutMs: PAGE_MS, headers, ...(body !== undefined && { body }) });
+      // A page after the password holds nothing to fill in: a browser leaves it at once, as it follows a redirect
+      const reply = await this.#exchange({ step, redirected: hops > 0, atOnce: hops > 0 || method === "GET", method, url, timeoutMs: PAGE_MS, headers, ...(body !== undefined && { body }) });
       const next = reply.status >= 300 && reply.status < 400 ? URL.parse(reply.headers.get("location") ?? "", url.href) : null;
       if (!next || this.#token !== undefined) {
         const page = new Page(url, reply.body);
@@ -246,13 +247,13 @@ export class Session {
     return this.#stopped;
   }
 
-  async #exchange({ step, redirected = false, ...request }: Exchange & { step: string; redirected?: boolean }): Promise<Reply> {
+  async #exchange({ step, redirected = false, atOnce = false, ...request }: Exchange & { step: string; redirected?: boolean; atOnce?: boolean }): Promise<Reply> {
     const { url, method } = request;
     if (this.#stopped) throw this.#stopped;
     // The password, the codes and the cookies go to Helen, and nowhere else
     if (![LOGIN, SITE, API].includes(url.origin)) throw new HelenError("extra-step", "Helen led to another site, which this program doesn't open. Sign in once with your browser and see what it asks.");
     if (++this.#requests > MAX_REQUESTS) throw new HelenError("unexpected", "That took too many requests.");
-    if (this.#requests > 1 && !redirected) await (this.#o.wait ?? pause)(PAUSE_MS);
+    if (this.#requests > 1 && !atOnce) await (this.#o.wait ?? pause)(PAUSE_MS);
     const cookie = this.#jar.header(url, this.#now());
     const began = this.#now();
     const heard = (rest: Pick<Heard, "reply" | "failure" | "sets">) => this.#o.heard?.({ step, redirected, method, url, ms: this.#now() - began, ...rest });

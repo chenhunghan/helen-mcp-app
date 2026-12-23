@@ -17,7 +17,7 @@ Emme väitä, että Helen sallii tämän. Käytät ohjelmaa omalla vastuullasi.
 Ohjelma toimii näin:
 
 - **Se kysyy Heleniltä jotakin vain, kun sinä kysyt.** Taustalla ei tapahdu mitään, eikä se pidä kirjautumista yllä.
-- **Yksi pyyntö kerrallaan,** taukojen kanssa, ja enintään 60 kysymystä tunnissa.
+- **Yksi pyyntö kerrallaan,** tauko ennen jokaista uutta asiaa, ja enintään 60 kysymystä tunnissa.
 - **Se kertoo, mikä se on:** jokaisessa pyynnössä on ohjelman nimi ja versio, mutta ei mitään sinusta.
 - **Jos Helen estää sen, rajoittaa sitä tai pyytää todistamaan, ettet ole robotti, se pysähtyy tunniksi** ja kertoo siitä. Se ei koskaan yritä kiertää estoa.
 
