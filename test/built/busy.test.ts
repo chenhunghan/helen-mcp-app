@@ -88,7 +88,7 @@ describe.each(["en", "fi"] as const)("a pressed button, in %s", (language) => {
     // Something turns, unless the person wants nothing to move
     expect(await moving()).toBe(1);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    expect(await moving()).toBe(0);
+    await expect.poll(moving).toBe(0);
 
     await page.clock.runFor(7_900);
     expect(await says(w.stillLoggingIn)).toBe(0);
@@ -103,7 +103,8 @@ describe.each(["en", "fi"] as const)("a pressed button, in %s", (language) => {
   it("has room for its words on a small phone with text twice as large", async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
     await page.goto(`${origin}/${language}`);
-    await page.evaluate(`document.documentElement.style.fontSize = "200%"`);
+    // Fonts differ between systems: this is a wide one
+    await page.evaluate(`document.documentElement.style.fontSize = "200%"; document.body.style.fontFamily = "Verdana, 'DejaVu Sans'"`);
     const size = await page.locator("button.go").boundingBox();
     await sent(page, "button.go");
     expect(await page.locator("button.go").boundingBox()).toEqual(size);

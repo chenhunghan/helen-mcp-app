@@ -43,7 +43,8 @@ input.whose { position: absolute; width: 1px; height: 1px; min-height: 0; paddin
 .end + form .quiet { margin-top: 6px; }
 /* A button whose answer is on its way (BUSY_SCRIPT): its own words stay in their place, unseen, so it keeps its size and its name */
 button[aria-disabled] { position: relative; cursor: progress; } .was { opacity: 0; }
-.busy { position: absolute; inset: 0; display: flex; flex-wrap: wrap; place-content: center; align-items: center; gap: 0 0.6em; }
+.busy { position: absolute; inset: 0; display: flex; flex-wrap: wrap; place-content: center; align-items: center; gap: 0 0.6em;
+  /* However large the text is set, a long word fits a phone */ font-size: min(1em, 10vw); }
 @media (prefers-reduced-motion: no-preference) {
   .busy::before { content: ""; flex: none; width: 1em; height: 1em; border: 2.5px solid; border-right-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
