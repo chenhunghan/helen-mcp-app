@@ -1,12 +1,12 @@
-# helen-mcp-app
+# helen-mcp-app: an MCP server for your electricity at Helen in Finland
 
 [Suomeksi](README.fi.md)
 
-Ask your AI assistant about your own electricity: *"How much did we use last month?"*, *"What has it cost so far this month?"*, *"Was our price better than the exchange price?"*, *"When is electricity cheapest tomorrow?"*. helen-mcp-app connects assistants such as Claude, ChatGPT and Muse to your own [Oma Helen](https://www.helen.fi/kirjautuminen) account. You run it yourself, in your own free Cloudflare account or on your own computer. It only reads: it can't change anything at Helen.
+Ask Claude, ChatGPT, Muse or another AI assistant about your own electricity at Helen: *"How much did we use last month?"*, *"What has it cost so far this month?"*, *"Was our price better than the exchange price?"*, *"When is electricity cheapest tomorrow?"*. helen-mcp-app is a free MCP server that connects your assistant to your own [Oma Helen](https://www.helen.fi/kirjautuminen) account. You run it yourself, in your own free Cloudflare account or on your own computer. It only reads: it can't change anything at Helen.
 
 > **Unofficial.** It isn't made by, connected to or approved by Helen.
 
-> **New.** Logging in and reading contracts, use, costs and prices worked on a real account in December 2026, from a computer at home. **On Cloudflare it may not work:** nobody has seen yet whether Helen lets a program there log in. [More about that](#what-has-been-tried).
+> **New.** Logging in and reading contracts, use, costs and prices worked on a real account in December 2026, from a computer at home. On Cloudflare, logging in and asking worked too, on one server. **There it may not work for you:** Helen could still refuse programs at Cloudflare. [More about that](#what-has-been-tried).
 
 ## Helen's terms
 
@@ -35,11 +35,11 @@ The sums are made by this program, not by your assistant. An answer says what's 
 
 ### What has been tried
 
-**With a real account:** logging in with a username and password, and reading contracts, use, costs and exchange prices, in December 2026, from a computer at home.
+**With a real account:** logging in with a username and password, and reading contracts, use, costs and exchange prices, in December 2026, from a computer at home. On Cloudflare, logging in and asking from an assistant, on one server, on 23 December 2026.
 
 **Only with our own imitation of Helen:** everything else. That includes what happens when Helen refuses a password, and every kind of contract that account didn't have. If a number looks wrong, trust Oma Helen, and [tell us](https://github.com/chenhunghan/helen-mcp-app/issues), without your name, address or numbers.
 
-**Not at all:** logging in from Cloudflare. If Helen doesn't let your server in, its page says so. Then run the same program [on your own computer](#on-your-own-computer).
+**Helen could still refuse programs at Cloudflare.** If it doesn't let your server in, its page says so. Then run the same program [on your own computer](#on-your-own-computer).
 
 ## On Cloudflare
 
@@ -121,6 +121,20 @@ There are no automatic updates here. For a new version, run `git pull`, `npm ci`
 - **Forgot the PIN?** On Cloudflare, open your Worker, then **Settings** and **Variables and Secrets**, and change `OWNER_PIN`. On your computer, run `reset` and log in again.
 
 How your data is protected is in [SECURITY.md](SECURITY.md).
+
+## Questions and answers
+
+### Is there an MCP server for Oma Helen?
+
+This is one, unofficial, for your own account. Read [what Helen's terms say](#helens-terms) first, and [what has been tried](#what-has-been-tried).
+
+### How do I ask Claude or ChatGPT about my electricity use?
+
+When you've decided to use it, set this server up, add it to your assistant, and ask *"How much electricity did we use last month?"*. Claude Desktop, Claude Code and Codex can use it [on your own computer](#on-your-own-computer). ChatGPT, Muse, and Claude on the web or your phone need it [on Cloudflare](#on-cloudflare).
+
+### Does it know the spot price of electricity?
+
+Yes: Finland's exchange price now, today and tomorrow, and the cheapest hours in a row. It asks Helen for them, so it needs your login too.
 
 ## For developers
 

@@ -41,7 +41,7 @@ export function createServer(env: Env, origin: string, { updates }: { updates?: 
         : `${why} Too many sign-in links were made in the last hour. The user can also log in at ${settings}.`,
     );
   };
-  /** Nobody knows whether Helen lets a server at Cloudflare in: say where it surely isn't the reason. */
+  /** Helen let one server at Cloudflare in, and may still refuse others: say where that surely isn't the reason. */
   const elsewhere = env.LOCAL ? "" : ` If this goes on while Oma Helen works in a browser, Helen may not let programs at Cloudflare in. The same program also runs on the user's own computer: ${pkg.homepage}`;
 
   /** Asks Helen, and says the answer or why there's none. */

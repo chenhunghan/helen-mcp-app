@@ -90,6 +90,17 @@ Finnish: change both.
 - `docs/helen.md`: what's known about Helen's interface, and from where. After a
   run of the probe, correct it, then the emulator, then the client.
 
+## To be found
+
+- `server.json` is the entry in the official MCP registry, which other lists
+  copy. The job `registry` in the release workflow sends it at each release
+  (GitHub's sign-in, no token). It leads only to the README: the program isn't
+  on npm, and an address in it would look like a hosted server. Keep the pointer
+  to Helen's terms in its description. An entry can be hidden, never erased.
+- `glama.json` lets the owner claim the Glama listing. The READMEs' first lines
+  and questions use the words people search for. Claim nothing there that isn't
+  true.
+
 ## Releases and people's copies
 
 - This repository is public and deploys nothing. The Deploy to Cloudflare button
