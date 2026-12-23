@@ -1,32 +1,105 @@
-# Instructions for agents
+# helen-mcp-app
 
-An MCP server for a person's own electricity at Helen, from their own Oma Helen account. It will run on their own computer and in their own Cloudflare account, with the same tools and answers. So far there's the client, an imitation of Helen, and a probe. Ask the maintainer before changing a rule.
+A self-hosted MCP server for a person's own electricity at Helen, from their own
+Oma Helen account. It runs the same on a Cloudflare Worker and on the owner's
+computer. The READMEs are written for people who don't program, in English and
+Finnish: change both.
 
-## Never
+## Commands
 
-- Contact Helen's sign-in or interface (`login.helen.fi`, `api.oma.helen.fi`, `web.oma.helen.fi`), and never ask anyone for a password, cookie or token. Only a person runs the probe, with their own account. Helen's public pages, the Internet Archive and public repositories are fine to read.
-- Put anything about a real account in code, tests, docs, issues or commit messages, besides how Helen's answers are built. Everything in `test/emulator` is invented.
-- Look for a way around a refusal, a limit, a captcha or an extra check, or make the `User-Agent` look like a browser. `Session` stops, and stays stopped.
-- Send a password twice. A session sends it once in its life, and only to `https://login.helen.fi`.
-- Change anything at Helen. The only `POST`s are the sign-in and the renewal.
-- Log or print what Helen answered, or an error's own message. The probe prints only words on the lists in `src/shape.ts`: add a word when it's Helen's name for a field, and never one that could be a person's or a place's.
-- Write that Helen allows this.
+- `npm run check`, `npm run lint`
+- `npm test`: the client, desk, vault, tools, pages and local parts (seconds)
+- `npm run test:built`: the Worker in Miniflare with Chromium, and the built
+  local command (a minute; the first time: `npx playwright install chromium`)
+- `npm run build:local`: the local command, `dist/local/index.js`
+- `npm run probe`: a person's own account, once. Never run it for them.
+  `PROBE=1 npx vitest run test/probe.test.ts --reporter=default` prints what it
+  says about the imitation.
+- `SIZES=1 npx vitest run test/server.test.ts` prints how long the answers are.
 
-## How it's built
+## Rules
 
-- `src/helen`: the client. It knows neither Node.js, Cloudflare nor MCP: `Send` makes one request, and everything else is passed in.
-  - `session.ts`: the sign-in, renewing, one request at a time with pauses, and stopping. `saved` is all that's needed to go on later. It holds no password, and is as secret as one.
-  - `answers.ts`: what's read from the answers. What isn't as we know it is an error, never an empty list.
-  - `client.ts`: the questions that can be asked.
-- `src/shape.ts`, `src/probe.ts`: what a person can show us of the real answers.
-- `src/local`: what belongs to a computer: sending with `node:https`, typing in the terminal, the command.
-- `test/emulator/helen.ts`: the imitation. Its first comment says what's guessed.
-- `docs/helen.md`: who saw which fact. After a run of the probe, correct it, then the imitation, then the client.
+- **Never contact Helen's sign-in or interface** (`login.helen.fi`,
+  `api.oma.helen.fi`, `web.oma.helen.fi`), and never ask anyone for a password,
+  cookie or token. Tests use `test/emulator/` and stay on this computer. Helen's
+  public pages, the Internet Archive and public repositories are fine to read,
+  under this program's own name.
+- Everything here is public: nothing about a real account in code, tests, docs,
+  commits or issues, besides how Helen's answers are built. Everything in
+  `test/emulator` is invented.
+- Helen is asked only as a direct result of what a person asked: no background
+  work, no keep-alive, no schedule, no alarms. One request at a time, with
+  pauses.
+- If Helen refuses, limits, shows a captcha or an unknown step: stop and say so.
+  Never look for a way around it, and never make the `User-Agent` look like a
+  browser.
+- **A password is sent once.** A `Session` sends it once in its life, only to
+  `https://login.helen.fi`. The desk uses the kept one only when the renewal has
+  ended or was refused. If Helen refuses it, or wants something more after it,
+  the kept password is deleted (`Vault.refuseLogin`). No answer isn't a refusal.
+- A sign-in is counted before it's made (`LIMITS`). It's given back only if
+  Helen never answered and no password went out.
+- Change nothing at Helen. The only `POST`s are the sign-in and the renewal.
+- Never log or print what Helen answered, or an error's own message: it could
+  hold an address or a name. The probe prints only words on the lists in
+  `src/shape.ts`: add one when it's Helen's name for a field, never one that
+  could be a person's or a place's.
+- What isn't as we know it is an error, never an empty list or a zero
+  (`src/helen/answers.ts`). A day without a reading isn't counted, and the
+  answer says so.
+- The sums are made here, not by the assistant. An answer says what's estimated,
+  what isn't complete, whether VAT is in it, and that grid transfer isn't in the
+  costs. Days are Finland's, also those of 23 and 25 hours.
+- No name, meter number, customer number, billing address or postcode in an
+  answer: `SECRET` in the emulator, and a test that looks for each.
+- Keep answers and tool descriptions short: there are tests for their size.
+- Don't write anywhere that Helen allows this.
+- `src/helen/` knows neither MCP, Cloudflare nor Node.
+- `src/local/` never imports `src/index.ts` or the OAuth library. The local
+  server writes nothing to stdout or stderr: stdout belongs to MCP.
+- Pages: one question per screen, few words, WCAG 2.2 AA. All text is in
+  `src/words.ts`, in every language. A new page goes through `seePage`.
+- A person needs only the server's plain address. `/` leads to the PIN and the
+  login while there's no login that Helen takes, and then to adding the server
+  to an assistant. Nobody types a path, on a page or in the READMEs.
+- This server's PIN may be 4 characters; never require more than 6.
+- A test for a rule must fail when the rule's code is taken out. Try it.
+- Tests wait for a result, never for a time. The browser in them has no way out
+  of this computer (`--host-resolver-rules`).
+- Node.js runs `scripts/probe.ts` as it is, so what it imports uses only
+  TypeScript that can be erased.
+- Few dependencies, exact versions, the newest MCP SDK.
+- Conventional commits. Never rename the bindings or the Durable Object class.
 
-## Work
+## Where things are
 
-- `npm run check`, `npm run lint`, `npm test`. `PROBE=1 npx vitest run test/probe.test.ts --reporter=default` prints the probe's text for the imitation.
-- Node.js runs the TypeScript as it is: import with `.ts`, and use only syntax that can be erased.
-- Tests stay on this computer (`test/support/offline.mjs`), and each rule has a test that fails without it.
-- Few dependencies, exact versions, the newest MCP SDK when the server comes.
-- Conventional commits.
+- `src/helen/`: the client. `session.ts` is the sign-in, renewing, pauses and
+  stopping; `answers.ts` reads what Helen says; `client.ts` is what can be asked.
+- `src/questions.ts`: from a question to the words of its answer.
+  `src/periods.ts` is the days, `src/homes.ts` which contract is where.
+- `src/desk.ts`: one question at a time, and when to sign in.
+  `src/vault.ts`: everything that's kept, sealed. Both run in one Durable
+  Object, on a computer through `src/local/objects.ts`.
+- `src/server.ts`: the tools. `src/signin.ts`, `src/landing.ts`,
+  `src/settings.ts`: the pages.
+- `docs/helen.md`: what's known about Helen's interface, and from where. After a
+  run of the probe, correct it, then the emulator, then the client.
+
+## Releases and people's copies
+
+- This repository is public and deploys nothing. The Deploy to Cloudflare button
+  makes each person a private copy on GitHub, `helen-mcp-app-deployment`, which
+  Cloudflare builds from with `npm run deploy`.
+- release-please opens a release pull request from the commits on `main`.
+  Merging it tags `helen-mcp-app-vX.Y.Z`. Copies look for that once a day and
+  put it on their own `main`, so a release reaches people's servers by itself.
+- The button leaves `.github/` out. So the update workflow is also in `docs/`:
+  change both together. The build sets `UPDATES_OFF` while a copy lacks it, and
+  then the server's instructions and Settings link to `/updates/…`, which opens
+  GitHub's editor with it filled in.
+- A copy's workflow never updates itself. What may have to change belongs in
+  `scripts/`, which comes with each release.
+- Cloudflare writes the Worker's name and resource ids into a copy's
+  `wrangler.jsonc`. The new release's `scripts/merge-wrangler.mjs` merges it.
+  Change that file rarely, and add no `vars`: the Deploy form asks for each.
+- Never add a script called `build`: Cloudflare runs it before each deploy.
