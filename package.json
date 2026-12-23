@@ -1,6 +1,6 @@
 {
   "name": "helen-mcp-app",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Your own electricity at Helen in Finland (use, costs, prices, contract) for any AI assistant, as an MCP server on your own computer or your own Cloudflare Worker. Unofficial, not connected to Helen.",
   "keywords": [
