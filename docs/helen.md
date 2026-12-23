@@ -24,7 +24,7 @@ That's nine requests one after another, which took a little over five seconds (s
 
 After a wrong password, the form comes again (cli). Any other page after the password is taken for an extra step, and the program stops.
 
-Step 1 can fail: in December 2026 people wrote that [signing in times out](https://github.com/carohauta/oma-helen-ha-integration/issues/47) with the integration, though not in a browser. Nobody said why. The program had no such trouble from a home, under its own name (seen). From Cloudflare nobody has tried it.
+Step 1 can fail: in December 2026 people wrote that [signing in times out](https://github.com/carohauta/oma-helen-ha-integration/issues/47) with the integration, though not in a browser. Nobody said why. The program had no such trouble from a home, under its own name (seen). It worked from a Cloudflare Worker too, on one server on 23 December 2026 (seen).
 
 ## Staying signed in
 

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chenhunghan/helen-mcp-app",
+  "title": "Electricity at Helen in Finland (unofficial, self-hosted)",
+  "description": "Unofficial: your own electricity use, costs and prices at Helen, Finland. Read Helen's terms first.",
+  "repository": {
+    "url": "https://github.com/chenhunghan/helen-mcp-app",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/chenhunghan/helen-mcp-app#readme",
+  "version": "0.1.0"
+}

@@ -1,12 +1,12 @@
-# helen-mcp-app
+# helen-mcp-app: MCP-palvelin Oma Helenin sähkötiedoille
 
 [In English](README.md)
 
-Kysy tekoälyavustajaltasi omasta sähköstäsi: *"Paljonko käytimme viime kuussa?"*, *"Mitä sähkö on maksanut tässä kuussa?"*, *"Oliko hintamme parempi kuin pörssihinta?"*, *"Milloin sähkö on huomenna halvinta?"*. helen-mcp-app yhdistää avustajan, kuten Clauden, ChatGPT:n tai Musen, omaan [Oma Helen](https://www.helen.fi/kirjautuminen) -tiliisi. Käytät ohjelmaa itse, joko omalla maksuttomalla Cloudflare-tililläsi tai omalla tietokoneellasi. Se vain lukee: se ei voi muuttaa Helenillä mitään.
+Kysy Claudelta, ChatGPT:ltä, Muselta tai muulta tekoälyavustajalta omasta sähköstäsi: *"Paljonko käytimme viime kuussa?"*, *"Mitä sähkö on maksanut tässä kuussa?"*, *"Oliko hintamme parempi kuin pörssihinta?"*, *"Milloin sähkö on huomenna halvinta?"*. helen-mcp-app on maksuton MCP-palvelin, joka yhdistää avustajasi omaan [Oma Helen](https://www.helen.fi/kirjautuminen) -tiliisi. Käytät ohjelmaa itse, joko omalla maksuttomalla Cloudflare-tililläsi tai omalla tietokoneellasi. Se vain lukee: se ei voi muuttaa Helenillä mitään.
 
 > **Epävirallinen.** Ohjelma ei ole Helenin tekemä, hyväksymä tai siihen yhteydessä.
 
-> **Uusi.** Kirjautuminen sekä sopimusten, kulutuksen, kustannusten ja hintojen lukeminen toimivat oikealla tilillä joulukuussa 2026, kotona olevalta tietokoneelta. **Cloudflaressa ne eivät ehkä toimi:** kukaan ei ole vielä nähnyt, päästääkö Helen siellä olevan ohjelman kirjautumaan. [Lue lisää](#mitä-on-kokeiltu).
+> **Uusi.** Kirjautuminen sekä sopimusten, kulutuksen, kustannusten ja hintojen lukeminen toimivat oikealla tilillä joulukuussa 2026, kotona olevalta tietokoneelta. Kirjautuminen ja kysyminen toimivat myös Cloudflaressa, yhdellä palvelimella. **Sinulla ne eivät ehkä toimi siellä:** Helen voi silti estää Cloudflaressa olevat ohjelmat. [Lue lisää](#mitä-on-kokeiltu).
 
 ## Helenin ehdot
 
@@ -35,11 +35,11 @@ Laskut tekee tämä ohjelma, ei avustajasi. Vastaus kertoo, mikä on mitattu, mi
 
 ### Mitä on kokeiltu
 
-**Oikealla tilillä:** kirjautuminen käyttäjätunnuksella ja salasanalla sekä sopimusten, kulutuksen, kustannusten ja pörssihintojen lukeminen, joulukuussa 2026, kotona olevalta tietokoneelta.
+**Oikealla tilillä:** kirjautuminen käyttäjätunnuksella ja salasanalla sekä sopimusten, kulutuksen, kustannusten ja pörssihintojen lukeminen, joulukuussa 2026, kotona olevalta tietokoneelta. Cloudflaressa kirjautuminen ja kysyminen avustajalta, yhdellä palvelimella, 23.12.2026.
 
 **Vain omalla Helenin jäljitelmällämme:** kaikki muu. Siis myös se, mitä tapahtuu, kun Helen ei hyväksy salasanaa, ja kaikki sellaiset sopimukset, joita sillä tilillä ei ollut. Jos jokin luku näyttää väärältä, luota Oma Heleniin ja [kerro meille](https://github.com/chenhunghan/helen-mcp-app/issues), mutta ilman nimeäsi, osoitettasi tai numeroitasi.
 
-**Ei lainkaan:** kirjautuminen Cloudflaresta. Jos Helen ei päästä palvelintasi sisään, sen sivu kertoo siitä. Käytä silloin samaa ohjelmaa [omalla tietokoneellasi](#omalla-tietokoneella).
+**Helen voi silti estää Cloudflaressa olevat ohjelmat.** Jos se ei päästä palvelintasi sisään, sen sivu kertoo siitä. Käytä silloin samaa ohjelmaa [omalla tietokoneellasi](#omalla-tietokoneella).
 
 ## Cloudflaressa
 
@@ -121,6 +121,20 @@ Täällä ei ole automaattisia päivityksiä. Kun haluat uuden version, suorita 
 - **Unohtuiko PIN-koodi?** Avaa Cloudflaressa oma Workerisi, sitten **Settings** ja **Variables and Secrets**, ja vaihda `OWNER_PIN`. Tietokoneella suorita `reset` ja kirjaudu uudelleen.
 
 [SECURITY.md](SECURITY.md) kertoo englanniksi, miten tietosi on suojattu.
+
+## Kysymyksiä ja vastauksia
+
+### Onko Oma Helenille MCP-palvelinta?
+
+Tämä on sellainen, epävirallinen ja vain omaa tiliäsi varten. Lue ensin, [mitä Helenin ehdoissa sanotaan](#helenin-ehdot) ja [mitä on kokeiltu](#mitä-on-kokeiltu).
+
+### Miten kysyn sähkönkulutuksestani Claudelta tai ChatGPT:ltä?
+
+Kun olet päättänyt käyttää tätä, ota palvelin käyttöön, lisää se avustajaasi ja kysy: *"Paljonko sähköä käytimme viime kuussa?"* Claude Desktop, Claude Code ja Codex voivat käyttää sitä [omalla tietokoneellasi](#omalla-tietokoneella). ChatGPT, Muse sekä Claude verkossa ja puhelimessa tarvitsevat sen [Cloudflaressa](#cloudflaressa).
+
+### Kertooko se pörssisähkön hinnan?
+
+Kyllä: hinnan nyt, tänään ja huomenna sekä halvimmat peräkkäiset tunnit. Se kysyy ne Heleniltä, joten siihenkin tarvitaan kirjautumisesi.
 
 ## Lisenssi
 

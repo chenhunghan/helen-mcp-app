@@ -2,14 +2,20 @@
   "name": "helen-mcp-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Your own electricity at Helen in Finland (use, costs, prices, contract) for any AI assistant, as an MCP server on your own computer or your own Cloudflare Worker. Unofficial, not connected to Helen.",
+  "description": "MCP server for your own electricity at Helen in Finland: ask Claude, ChatGPT or another AI assistant about your use, costs, contract and spot prices. Runs on your own computer or your own Cloudflare Worker. Unofficial, not connected to Helen.",
   "keywords": [
     "mcp",
     "mcp-server",
+    "model-context-protocol",
     "helen",
     "oma-helen",
     "electricity",
-    "sähkö"
+    "spot-price",
+    "sähkö",
+    "pörssisähkö",
+    "finland",
+    "claude",
+    "chatgpt"
   ],
   "homepage": "https://github.com/chenhunghan/helen-mcp-app#readme",
   "bugs": "https://github.com/chenhunghan/helen-mcp-app/issues",
