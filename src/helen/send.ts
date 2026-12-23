@@ -19,6 +19,9 @@ export interface Reply {
 
 export type Send = (exchange: Exchange) => Promise<Reply>;
 
+/** Many times the longest answer known. A longer one is no answer: a part of it must never pass for the whole. */
+export const MOST_BYTES = 8 * 1024 * 1024;
+
 /** Nobody knows whether Helen got the request. */
 export class NoAnswer extends Error {
   /** How far it came: not even a connection, a connection, or the beginning of an answer */

@@ -2,25 +2,72 @@
   "name": "helen-mcp-app",
   "version": "0.0.0",
   "private": true,
-  "description": "Ask your own AI assistant about your own electricity at Helen in Finland: use, costs, prices and contract. Unofficial, not connected to Helen.",
+  "description": "Your own electricity at Helen in Finland (use, costs, prices, contract) for any AI assistant, as an MCP server on your own computer or your own Cloudflare Worker. Unofficial, not connected to Helen.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "helen",
+    "oma-helen",
+    "electricity",
+    "sähkö"
+  ],
+  "homepage": "https://github.com/chenhunghan/helen-mcp-app#readme",
+  "bugs": "https://github.com/chenhunghan/helen-mcp-app/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenhunghan/helen-mcp-app.git"
+  },
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "helen-mcp-app": "dist/local/index.js"
+  },
+  "files": [
+    "dist/local"
+  ],
   "engines": {
     "node": ">=22.19"
   },
   "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy --var \"UPDATES_OFF:$(node scripts/update-bootstrap.mjs --var)\"",
     "check": "tsc",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
-    "probe": "node src/local/index.ts"
-  },
-  "dependencies": {
-    "htmlparser2": "12.0.0"
+    "test:built": "vitest run --config vitest.built.config.ts",
+    "build:check": "wrangler deploy --dry-run --outdir dist/worker",
+    "build:local": "node scripts/build-local.mts",
+    "prepack": "npm run build:local",
+    "probe": "node scripts/probe.ts"
   },
   "devDependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "26.6.12",
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2",
+    "htmlparser2": "12.0.0",
+    "miniflare": "5.20261217.1",
     "oxlint": "1.99.0",
+    "playwright": "1.66.1",
     "typescript": "7.1.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0",
+    "zod": "4.6.7"
+  },
+  "allowScripts": {
+    "workerd@1.20261217.1": true
+  },
+  "cloudflare": {
+    "bindings": {
+      "OAUTH_KV": {
+        "description": "Leave as-is: Cloudflare creates this automatically for sign-in."
+      },
+      "OWNER_PIN": {
+        "description": "The only thing you need to enter. Choose a new PIN only you know, at least 4 characters. Not your Helen password. You enter it when you connect an AI assistant."
+      }
+    }
   }
 }

@@ -8,7 +8,7 @@ import { forUse, Helen, type Period } from "./helen/client.ts";
 import type { Cookie } from "./helen/cookies.ts";
 import { HelenError } from "./helen/errors.ts";
 import type { NoAnswer, Reply, Send } from "./helen/send.ts";
-import type { Heard } from "./helen/session.ts";
+import { Session, type Heard } from "./helen/session.ts";
 import { addDays, dayOf, firstOfMonth } from "./helen/time.ts";
 import { claimsOf, endOf } from "./helen/token.ts";
 import { safeAddress, safeCookie, safeName, shapeOf, shapeOfPage } from "./shape.ts";
@@ -78,7 +78,7 @@ export async function probe({ person, print, now = Date.now, ...options }: Probe
     } else if (/html/i.test(type) || /^\s*</.test(reply.body)) for (const line of shapeOfPage(url, reply.body)) print(line);
     else print("  another kind of text");
   };
-  const helen = new Helen({ ...options, now, heard });
+  const helen = new Helen(new Session({ ...options, now, heard }), now);
   const step = async <T>(what: string, ask: () => Promise<T>, say: (found: T) => string): Promise<T | undefined> => {
     try {
       const found = await ask();
@@ -158,11 +158,11 @@ async function read(helen: Helen, step: Step, today: string, now: () => number):
       const sum = series.rows.reduce((all, row) => all + (used(row.values) ?? 0), 0);
       return `${describe(series)}${total === undefined ? "" : `. They add up to the day's use: ${Math.abs(sum - total) <= 0.05 ? "yes" : "NO"}`}`;
     });
-  const quarters = await finer("quarter");
-  if (!quarters?.rows.some((row) => used(row.values) !== undefined)) await finer("hour");
+  await finer("quarter");
+  await finer("hour");
 
   await step("costs by month, the last 12 and this one", () => helen.costs(contract, "month", { from: firstOfMonth(today, -12), until: firstOfMonth(today, 1) }), describe);
-  await step("exchange prices, today", () => helen.exchangePrices({ from: today, until: addDays(today, 1) }), describe);
+  await step("exchange prices, today and tomorrow", () => helen.exchangePrices({ from: today, until: addDays(today, 2) }), describe);
 }
 
 const runs = ({ starts, ends }: Contract, today: string): boolean => starts !== undefined && starts <= today && (ends === undefined || ends > today);

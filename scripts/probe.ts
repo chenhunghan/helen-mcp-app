@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /** `npm run probe`: tries a person's own Oma Helen account once, before anything is built on it. */
-import pkg from "../../package.json" with { type: "json" };
-import { probe } from "../probe.ts";
-import { sendOnce } from "./send-once.ts";
+import pkg from "../package.json" with { type: "json" };
+import { probe } from "../src/probe.ts";
+import { sendOnce } from "../src/local/send-once.ts";
 import { apart, Cancelled, typed } from "./type.ts";
 
 const terminal = { input: process.stdin, output: process.stdout };
@@ -15,7 +15,7 @@ async function run(): Promise<boolean> {
   const { username, password } = await apart(terminal, async () => {
     console.log(`This signs in to Oma Helen with your own username and password, once, and reads
 your contracts, use and costs. It changes nothing there and saves nothing here.
-About 15 requests, one at a time. It takes half a minute, or a whole one if
+About 17 requests, one at a time. It takes half a minute, or a whole one if
 Helen doesn't answer.
 
 If the password is wrong, it isn't tried again. Type carefully.

@@ -18,19 +18,20 @@ describe("the probe", () => {
     if (process.env["PROBE"]) process.stdout.write(`${said}\n`);
     expect(fine).toBe(true);
     expect(conclusions(said)).toEqual([
-      "=> signing in: WORKS. The access token lasts 60 minutes; it holds sub, iss, iat, exp, ?",
-      "=> contracts: 2, 1 running now, 1 meters. Prices found: 2 by the month, 2 by use",
-      expect.stringMatching(/^=> use by month, from the first contract on: 35 rows .*"month"; electricity in 35 \(from 35 months ago/),
-      expect.stringMatching(/^=> use by day, the last 31: 31 rows of 24 hours, called "day"; electricity in 30 \(from 32 days ago to 36 hours ago\)/),
+      "=> signing in: WORKS. The access token lasts 60 minutes; it holds user_id, exp, ?",
+      "=> contracts: 3, 2 running now, 1 meters. Prices found: 3 by the month, 4 by use",
+      expect.stringMatching(/^=> use by month, from the first contract on: 35 rows .*"month"; .*electricity in 35 \(from 35 months ago/),
+      expect.stringMatching(/^=> use by day, the last 31: 31 rows of 24 hours, called "day"; .*electricity in 31 \(from 32 days ago to 12 hours ago\)/),
       expect.stringMatching(/^=> use by quarter, for one day: 96 rows of 15 minutes, .*add up to the day's use: yes$/),
+      expect.stringMatching(/^=> use by hour, for one day: 24 rows of 60 minutes, .*add up to the day's use: yes$/),
       expect.stringMatching(/^=> costs by month, the last 12 and this one: 13 rows .*electricity_energy_cost_vat in 13/),
-      expect.stringMatching(/^=> exchange prices, today: 96 rows of 15 minutes/),
-      "=> going on without the password: WORKS. The access token lasts 60 minutes; it holds sub, iss, iat, exp, ?",
-      "=> cookies that last longest: device-id (lasts 12 months), refresh-token (lasts 30 days)",
+      expect.stringMatching(/^=> exchange prices, today and tomorrow: 192 rows of 15 minutes, .*electricity_spot_prices_vat in 96 /),
+      "=> going on without the password: WORKS. The access token lasts 60 minutes; it holds user_id, exp, ?",
+      "=> cookies that last longest: refresh-token (lasts 24 hours), device-id (lasts 24 hours), login-nonce (lasts 60 minutes)",
     ]);
-    expect(said).toContain("sets cookies: access-token (no time given, says inside 60 minutes), device-id (lasts 12 months), refresh-token (lasts 30 days)");
-    expect(said).toMatch(/Everything worked\. 15 requests in 1\d\.\d s\.$/);
-    expect(fake.requests).toHaveLength(15);
+    expect(said).toContain("sets cookies: access-token (lasts 2 minutes, says inside 60 minutes), refresh-token (lasts 24 hours), device-id (lasts 24 hours)");
+    expect(said).toMatch(/Everything worked\. 17 requests in 1\d\.\d s\.$/);
+    expect(fake.requests).toHaveLength(17);
     expect(fake.passwords).toBe(1);
   });
 
@@ -89,7 +90,7 @@ describe("the probe", () => {
     expect(conclusions(signedIn.said).filter((line) => line.includes("NOT DONE"))).toEqual([]);
     // And where the sign-in stops at pages nobody has seen
     let stopped = "";
-    for (const at of ["/uas/authn/view", "/uas/oauth2/authorization"]) {
+    for (const at of ["/uas/authn/12/view", "/uas/oauth2/authorization"]) {
       const other = new FakeHelen();
       other.instead = (url) => (url.pathname === at ? { status: 200, type: "text/html", body: page(), headers: headers(), set: set() } : undefined);
       other.afterPassword = { status: 302, location: `https://${secret(0)}.fi/${secret()}?${secret(0)}=${secret()}` };
@@ -109,12 +110,12 @@ describe("the probe", () => {
 
   test("shows where it stops when Helen doesn't answer", async () => {
     const fake = new FakeHelen();
-    fake.hangs = (url) => url.pathname === "/uas/authn/view";
+    fake.hangs = (url) => url.pathname === "/uas/authn/12/view";
     const { fine, said } = await run(fake);
     expect(fine).toBe(false);
-    expect(said).toContain("2. helen.fi's sign-in, led on: GET login.helen.fi/uas/authn/view, with state\n  connected, but no answer, gave up waiting after 20.0 s");
+    expect(said).toContain("2. helen.fi's sign-in, led on: GET login.helen.fi/uas/authn/?/view, with _id, ?ID, locale\n  connected, but no answer, gave up waiting after 20.0 s");
     expect(conclusions(said)).toEqual(["=> signing in: NOT DONE. Helen didn't answer. (no-answer)"]);
-    expect(said).toMatch(/Signing in didn't work\. 5 requests in 4\d\.\d s\.$/);
+    expect(said).toMatch(/Signing in didn't work\. 2 requests in 2\d\.\d s\.$/);
   });
 
   test("shows a refusal, a wrong password and a page it doesn't know, and asks nothing more", async () => {
@@ -135,13 +136,11 @@ describe("the probe", () => {
     expect(said).toContain("(extra-step)");
   });
 
-  test("goes on when one thing can't be read, and asks by the hour when there's nothing by the quarter", async () => {
+  test("goes on when one thing can't be read", async () => {
     const fake = new FakeHelen();
-    fake.quarters = false;
     fake.instead = (url) => (url.pathname.endsWith("/electricity-costs") ? { status: 404, type: "application/json", body: '{"type":"/problems/not-found"}' } : undefined);
     const { fine, said } = await run(fake);
     expect(fine).toBe(false);
-    expect(said).toMatch(/=> use by hour, for one day: 24 rows of 60 minutes, .*day's use: yes/);
     expect(said).toContain("=> costs by month, the last 12 and this one: NOT DONE. Helen answered with status 404. (unexpected)");
     expect(said).toContain("=> going on without the password: WORKS.");
     expect(said).toContain("Signing in worked, but not everything after it.");

@@ -8,7 +8,7 @@
  */
 import { Jar, type Cookie } from "./cookies.ts";
 import { HelenError } from "./errors.ts";
-import { Page, valueOf, type Form } from "./page.ts";
+import { Page, valueOf } from "./page.ts";
 import { NoAnswer, type Exchange, type Reply, type Send } from "./send.ts";
 import { endOf } from "./token.ts";
 
@@ -35,21 +35,20 @@ const FROM_SITE = new URL(
     locale: "fi",
   })}`,
 );
-/** Where Oma Helen itself sends someone to sign in. While Helen still knows them, it asks for no password. */
-const FROM_APP = new URL(`${API}/${LOGIN_VERSION}/login?${new URLSearchParams({ redirect: `${APP}/personal`, lang: "fi" })}`);
 
 const TOKEN = "access-token";
+const RENEWAL = "refresh-token";
 const DEVICE = "device-id";
 
 const PAUSE_MS = 1_000;
 const PAGE_MS = 20_000;
 const MAX_REDIRECTS = 6;
-/** Pages between the password and the token. Two are known. */
+/** Pages between the password and the token. Three are known. */
 const MAX_PAGES = 5;
 /** Far more than a question needs, so that nothing can go round in circles */
 const MAX_REQUESTS = 60;
 
-/** Everything needed to go on later without the password. As secret as the password itself. */
+/** Everything needed to go on for a day without the password. As secret as the password itself. */
 export interface Saved {
   cookies: Cookie[];
   token?: string;
@@ -67,11 +66,15 @@ export interface Heard {
   sets: Cookie[];
 }
 
+export type Progress = "not begun" | "begun" | "password sent" | "done";
+
 export interface SessionOptions {
   send: Send;
   userAgent: string;
   saved?: Saved;
   heard?: (heard: Heard) => void;
+  /** Called with what to save whenever Helen gives something new. Each renewal ends the one before it. */
+  keep?: (saved: Saved) => Promise<void>;
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -93,7 +96,7 @@ export class Session {
   #jar: Jar;
   #token: string | undefined;
   #requests = 0;
-  #passwordSent = false;
+  #progress: Progress = "not begun";
   #stopped: HelenError | undefined;
   #last: Promise<unknown> = Promise.resolve();
 
@@ -103,21 +106,38 @@ export class Session {
     this.#token = options.saved?.token;
   }
 
+  /** Only what Oma Helen's interface gets: the sign-in pages' own cookies aren't needed again. */
   get saved(): Saved {
-    return { cookies: this.#jar.all(), ...(this.#token !== undefined && { token: this.#token }) };
+    return { cookies: this.#jar.for(new URL(DATA)), ...(this.#token !== undefined && { token: this.#token }) };
   }
 
-  /** The password is sent once in a session's life, whatever comes of it: a second wrong one could lock the account. */
+  /** Whether a question can be tried without the password. Helen has the last word. */
+  get goesOn(): boolean {
+    return !this.#over() || this.#renewable();
+  }
+
+  /** How far the sign-in with the password came. The password is sent once in a session's life. */
+  get progress(): Progress {
+    return this.#progress;
+  }
+
+  /** Once, whatever comes of it: a second wrong password could lock the account. */
   signIn(person: { username: string; password: string }): Promise<void> {
     return this.#alone(async () => {
-      if (this.#passwordSent) throw new HelenError("wrong-login", "The password was already sent once. Only the person themselves may try again.");
-      const form = await this.#signInForm();
+      if (this.#progress !== "not begun") throw new HelenError("wrong-login", "This sign-in was tried already. Only the person themselves may begin another.");
+      this.#progress = "begun";
+      this.#jar = new Jar();
+      this.#token = undefined;
+      const form = (await this.#open("helen.fi's sign-in", FROM_SITE, "POST")).form("username", "password");
+      if (!form) throw new HelenError("unexpected", "Helen's sign-in page doesn't ask for a username and password as we know it.");
       if (form.action?.origin !== LOGIN) throw new HelenError("unexpected", "Helen's sign-in form leads somewhere else than login.helen.fi, so the password wasn't sent.");
       const hidden = form.fields.filter((f) => f.type === "hidden" && f.name).map((f) => [f.name, f.value]);
-      this.#passwordSent = true;
+      this.#progress = "password sent";
       const next = await this.#open("username and password", form.action, "POST", { ...Object.fromEntries(hidden), ...person });
       if (next.form("username", "password")) throw new HelenError("wrong-login", "Helen didn't take the username and password. They were sent once, and won't be sent again.");
       await this.#onwards(next);
+      this.#progress = "done";
+      await this.#keep();
     });
   }
 
@@ -129,8 +149,7 @@ export class Session {
   /** Reads something from Oma Helen's interface. */
   read(step: string, path: string, query: Record<string, string>, timeoutMs = 30_000): Promise<unknown> {
     return this.#alone(async () => {
-      if (this.#token === undefined) throw signedOut();
-      const over = (endOf(this.#token) ?? Infinity) <= this.#now();
+      const over = this.#over();
       if (over) await this.#renew();
       const ask = () => this.#ask(step, "GET", `${path}?${new URLSearchParams(query)}`, timeoutMs, { Authorization: `Bearer ${this.#token}` });
       let reply = await ask();
@@ -144,35 +163,19 @@ export class Session {
     });
   }
 
-  /** The way in that helen.fi uses, and if it leads nowhere, the one that Oma Helen uses. No password is sent yet. */
-  async #signInForm(): Promise<Form> {
-    for (const [step, start, method] of [["helen.fi's sign-in", FROM_SITE, "POST"], ["Oma Helen's sign-in", FROM_APP, "GET"]] as const) {
-      this.#jar = new Jar();
-      this.#token = undefined;
-      try {
-        const form = (await this.#open(step, start, method)).form("username", "password");
-        if (form) return form;
-      } catch (err) {
-        // After a refusal the next one isn't sent either: it ends with the same error
-        if (start === FROM_APP) throw err;
-      }
-    }
-    throw new HelenError("unexpected", "Helen's sign-in page doesn't ask for a username and password as we know it.");
-  }
-
-  /** From the page after the password, or with cookies alone, to the access token. */
+  /** From the page after the password to the access token. */
   async #onwards(page: Page): Promise<void> {
     for (let pages = 0; this.#token === undefined && pages < MAX_PAGES; pages++) {
       const pass = page.form("code", "state");
+      const link = page.url.origin === SITE ? loginLink(page) : undefined;
       if (pass?.action) {
         const to = new URL(pass.action);
         to.search = new URLSearchParams([...to.searchParams, ["code", valueOf(pass, "code")], ["state", valueOf(pass, "state")]]).toString();
         page = await this.#open("passing on the code", to);
-      } else if (page.url.origin === SITE) {
-        page = await this.#open("Oma Helen", loginLink(page) ?? FROM_APP);
+      } else if (link) {
+        page = await this.#open("Oma Helen", link);
       } else if (page.url.origin === APP) {
-        // Oma Helen asks for its token itself when it finds none
-        if (!(await this.#refresh())) break;
+        break;
       } else {
         throw new HelenError("extra-step", "Helen shows a page this program doesn't know, and may want something more from you. Sign in once with your browser and see what it asks.");
       }
@@ -180,27 +183,33 @@ export class Session {
     if (this.#token === undefined) throw new HelenError("unexpected", "Helen gave no access token.");
   }
 
+  /** What Oma Helen does when its token has ended. */
   async #renew(): Promise<void> {
-    if (await this.#refresh()) return;
     this.#token = undefined;
-    const page = await this.#open("Oma Helen, without the password", FROM_APP);
-    if (page.form("username", "password")) throw signedOut();
-    await this.#onwards(page);
+    if (!this.#renewable()) throw signedOut();
+    const reply = await this.#ask("renewing", "POST", "/refresh", PAGE_MS);
+    if (reply.status !== 200) throw signedOut();
+    const token = (json(reply) as { access_token?: unknown } | null)?.access_token;
+    if (typeof token !== "string" || !token) throw signedOut();
+    this.#token = token;
+    await this.#keep();
   }
 
-  /** What Oma Helen does when its token has ended. False when Helen gives none. */
-  async #refresh(): Promise<boolean> {
-    if (!this.#jar.header(new URL(`${DATA}/refresh`), this.#now())) return false;
-    const reply = await this.#ask("renewing", "POST", "/refresh", PAGE_MS);
-    if (reply.status !== 200) return false;
-    const token = (json(reply) as { access_token?: unknown } | null)?.access_token;
-    if (typeof token !== "string" || !token) return false;
-    this.#token = token;
-    return true;
+  /** Oma Helen always sends both. Renewing gives a new one of the first only, so a sign-in lasts a day. */
+  #renewable(): boolean {
+    return [RENEWAL, DEVICE].every((name) => this.#jar.value(name, this.#now()) !== undefined);
+  }
+
+  #over(): boolean {
+    return this.#token === undefined || (endOf(this.#token) ?? Infinity) <= this.#now();
+  }
+
+  async #keep(): Promise<void> {
+    await this.#o.keep?.(this.saved);
   }
 
   #ask(step: string, method: Exchange["method"], path: string, timeoutMs: number, headers: Record<string, string> = {}): Promise<Reply> {
-    const device = this.#jar.value(DEVICE);
+    const device = this.#jar.value(DEVICE, this.#now());
     return this.#exchange({ step, method, url: new URL(DATA + path), timeoutMs, headers: { Accept: "application/json", ...(device && { "x-device-id": device }), ...headers } });
   }
 
@@ -241,7 +250,7 @@ export class Session {
     const { url, method } = request;
     if (this.#stopped) throw this.#stopped;
     // The password, the codes and the cookies go to Helen, and nowhere else
-    if (![LOGIN, SITE, API, OLD_API].includes(url.origin)) throw new HelenError("extra-step", "Helen led to another site, which this program doesn't open. Sign in once with your browser and see what it asks.");
+    if (![LOGIN, SITE, API].includes(url.origin)) throw new HelenError("extra-step", "Helen led to another site, which this program doesn't open. Sign in once with your browser and see what it asks.");
     if (++this.#requests > MAX_REQUESTS) throw new HelenError("unexpected", "That took too many requests.");
     if (this.#requests > 1 && !redirected) await (this.#o.wait ?? pause)(PAUSE_MS);
     const cookie = this.#jar.header(url, this.#now());
@@ -256,7 +265,7 @@ export class Session {
     }
     const sets = this.#jar.take(url, reply.setCookies, this.#now());
     heard({ reply, sets });
-    const token = this.#jar.value(TOKEN);
+    const token = this.#jar.value(TOKEN, this.#now());
     if (token) {
       // As Oma Helen does: from here on it goes in a header of its own
       this.#token = token;

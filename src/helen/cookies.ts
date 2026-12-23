@@ -57,10 +57,14 @@ export class Jar {
     return taken;
   }
 
+  /** What a host may get */
+  for(url: URL): Cookie[] {
+    return this.#cookies.filter((c) => (c.below ? under(url.hostname, c.host) : url.hostname === c.host));
+  }
+
   /** The Cookie header for an address, or nothing. */
   header(url: URL, now: number): string {
-    return this.#cookies
-      .filter((c) => (c.below ? under(url.hostname, c.host) : url.hostname === c.host))
+    return this.for(url)
       .filter((c) => c.path === "/" || url.pathname === c.path || url.pathname.startsWith(c.path.endsWith("/") ? c.path : `${c.path}/`))
       .filter((c) => c.expires === undefined || c.expires > now)
       .sort((a, b) => b.path.length - a.path.length)
@@ -68,15 +72,11 @@ export class Jar {
       .join("; ");
   }
 
-  value(name: string): string | undefined {
-    return this.#cookies.find((c) => c.name === name)?.value;
+  value(name: string, now: number): string | undefined {
+    return this.#cookies.find((c) => c.name === name && (c.expires === undefined || c.expires > now))?.value;
   }
 
   drop(name: string): void {
     this.#cookies = this.#cookies.filter((c) => c.name !== name);
-  }
-
-  all(): Cookie[] {
-    return [...this.#cookies];
   }
 }

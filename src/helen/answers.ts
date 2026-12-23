@@ -4,6 +4,7 @@
  * an answer without the values.
  */
 import { HelenError } from "./errors.ts";
+import { dayOf } from "./time.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -12,25 +13,28 @@ const amount = (value: unknown): number | undefined => (typeof value === "number
 const objects = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isObject) : []);
 const unknownForm = (what: string) => new HelenError("unexpected", `Helen's answer has no ${what} as this program knows it.`);
 
+/** With tax. */
 export interface Price {
   name: string;
-  /** With tax, in the unit beside it */
   price: number;
+  /** "€/month" or "c/kWh", or what Helen wrote if it's something else */
   unit: string;
   /** By the month, not by use */
   monthly: boolean;
+  /** A new price that Helen has confirmed already, and the Finnish day it begins */
+  next?: { price: number; from: string };
 }
 
 export interface Product {
   /** "energy" or "transfer", as far as known */
   type: string;
-  code: string;
+  /** Such as "spot-electricity" */
+  kinds: string[];
   name: string;
   prices: Price[];
 }
 
 export interface Contract {
-  id: string;
   /** The metering point's number (GSRN), which use and costs are asked by */
   meter: string;
   /** "electricity", "electricity-transfer", "electricity-production", heat and others */
@@ -38,33 +42,61 @@ export interface Contract {
   /** Finnish days. The end is the first day without it. */
   starts: string | undefined;
   ends: string | undefined;
+  /** Until when it can't be ended. That's a guess from its name. */
+  fixedUntil: string | undefined;
   street: string | undefined;
+  /** The company that owns the grid there */
+  grid: string | undefined;
   products: Product[];
+  /** The contract that follows this one */
+  next: { name: string; starts: string | undefined } | undefined;
 }
 
 const day = (value: unknown): string | undefined => /^\d{4}-\d{2}-\d{2}/.exec(text(value) ?? "")?.[0];
+/** The Finnish day of a moment in UTC */
+const dayAt = (value: unknown): string | undefined => {
+  const at = Date.parse(text(value) ?? "");
+  return Number.isNaN(at) ? undefined : dayOf(at);
+};
+const UNITS = new Map([
+  ["€/kk", "€/month"],
+  ["snt/kWh", "c/kWh"],
+]);
+const named = (thing: Json): string => (isObject(thing["localized_name"]) ? text(thing["localized_name"]["fi"]) : undefined) ?? text(thing["name"]) ?? "";
 
-export function readContracts(answer: unknown): { contracts: Contract[]; /** Helen couldn't ask all of its own systems */ incomplete: boolean } {
+function readPrice(part: Json, now: number): Price[] {
+  const price = amount(part["price"]);
+  if (price === undefined || part["is_valid_price"] === false) return [];
+  const unit = text(part["price_unit"]) ?? "";
+  // Helen lists forecasts too, with another status
+  const later = objects(part["prices"])
+    .filter((p) => p["status"] === "valid" && Date.parse(text(p["start_date"]) ?? "") > now)
+    .sort((a, b) => String(a["start_date"]).localeCompare(String(b["start_date"])))[0];
+  const [next, from] = [amount(later?.["price"]), dayAt(later?.["start_date"])];
+  return [{ name: named(part), price, unit: UNITS.get(unit) ?? unit, monthly: part["is_base_price"] === true, ...(next !== undefined && from && next !== price && { next: { price: next, from } }) }];
+}
+
+export function readContracts(answer: unknown, now: number): { contracts: Contract[]; /** Helen couldn't ask all of its own systems */ incomplete: boolean } {
   if (!isObject(answer) || !Array.isArray(answer["contracts"])) throw unknownForm("list of contracts");
   const contracts = answer["contracts"].map((c: unknown): Contract => {
     if (!isObject(c)) throw unknownForm("contract");
-    const address = isObject(c["delivery_site"]) ? c["delivery_site"]["address"] : undefined;
+    const site = isObject(c["delivery_site"]) ? c["delivery_site"] : {};
+    const renewal = isObject(c["attributes"]) ? c["attributes"]["contract_renewal"] : undefined;
     return {
-      id: String(c["contract_id"] ?? ""),
       meter: String(c["gsrn"] ?? ""),
       domain: text(c["domain"]) ?? "",
       starts: day(c["start_date"]),
       ends: day(c["end_date"]),
-      street: isObject(address) ? text(address["street_address"]) : undefined,
+      fixedUntil: day(c["fixed_term_end_date"]),
+      street: isObject(site["address"]) ? text(site["address"]["street_address"]) : undefined,
+      grid: text(site["grid_company_name"]),
       products: objects(c["products"]).map((p) => ({
         type: text(p["product_type"]) ?? "",
-        code: text(p["id"]) ?? "",
-        name: text(p["name"]) ?? "",
-        prices: objects(p["components"]).flatMap((part) => {
-          const price = amount(part["price"]);
-          return price === undefined ? [] : [{ name: text(part["name"]) ?? "", price, unit: text(part["price_unit"]) ?? "", monthly: part["is_base_price"] === true }];
-        }),
+        kinds: Array.isArray(p["product_subtypes"]) ? p["product_subtypes"].filter((kind) => typeof kind === "string") : [],
+        name: named(p),
+        prices: objects(p["components"]).flatMap((part) => readPrice(part, now)),
       })),
+      next: isObject(renewal) ? { name: text(renewal["name"]) ?? "", starts: day(renewal["start_date"]) } : undefined,
     };
   });
   return { contracts, incomplete: Array.isArray(answer["failed_sources"]) && answer["failed_sources"].length > 0 };

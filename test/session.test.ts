@@ -5,9 +5,12 @@ import { Session, type Saved } from "../src/helen/session.ts";
 import { FakeHelen, PERSON } from "./emulator/helen.ts";
 
 const session = (fake: FakeHelen, saved?: Saved) => new Session({ send: fake.send, wait: fake.wait, now: fake.now, userAgent: "helen-mcp-app/test", ...(saved && { saved }) });
+const HOUR = 3_600_000;
 const problemOf = async (work: Promise<unknown>) => work.then(() => "none", (err: unknown) => (err instanceof HelenError ? err.problem : String(err)));
 const paths = (fake: FakeHelen) => fake.requests.map((r) => `${r.method} ${r.url.hostname}${r.url.pathname}`);
 const withPassword = (fake: FakeHelen) => fake.requests.filter((r) => r.body.has("password"));
+const VIEW = "/uas/authn/12/view";
+const SUBMIT = "POST login.helen.fi/uas/authn/3f1c-77-4b-9a-c2/submit";
 const list = (s: Session) => s.read("contracts", "/contract/list", {});
 
 describe("signing in", () => {
@@ -17,16 +20,18 @@ describe("signing in", () => {
     await mine.signIn(PERSON);
     expect(paths(fake)).toEqual([
       "POST login.helen.fi/uas/oauth2/authorization",
-      "GET login.helen.fi/uas/authn/view",
-      "POST login.helen.fi/uas/authn/view",
+      "GET login.helen.fi/uas/authn/12/view",
+      SUBMIT,
+      "GET login.helen.fi/uas/authn/12/view",
       "GET www.helen.fi/authResponse",
       "GET api.oma.helen.fi/v21/login",
       "GET login.helen.fi/uas/oauth2/authorization",
-      "GET login.helen.fi/uas/authn/view",
+      "GET login.helen.fi/uas/authn/12/view",
       "GET api.oma.helen.fi/v20/",
     ]);
     expect(withPassword(fake)).toHaveLength(1);
     expect(fake.requests.filter((r) => r.url.href.includes(encodeURIComponent(PERSON.password)) || JSON.stringify(r.headers).includes("7391"))).toEqual([]);
+    expect(mine.progress).toBe("done");
     expect(await list(mine)).toHaveProperty("contracts");
   });
 
@@ -40,43 +45,26 @@ describe("signing in", () => {
     expect(waits).toEqual(Array(6).fill(1000));
   });
 
-  test("keeps neither the username nor the password", async () => {
+  test("keeps neither the username nor the password, and no cookies but the interface's own", async () => {
     const fake = new FakeHelen();
     const mine = session(fake);
     await mine.signIn(PERSON);
     expect(mine.saved.token).toBeDefined();
     expect(JSON.stringify(mine.saved)).not.toMatch(/aino|7391/i);
+    expect(mine.saved.cookies.map((c) => c.name).sort()).toEqual(["device-id", "login-nonce", "refresh-token"]);
   });
 
-  test("tries Oma Helen's way when helen.fi's isn't answered", async () => {
+  test("sends no password when Helen's page doesn't come, or has no form", async () => {
     const fake = new FakeHelen();
-    fake.hangs = (url) => url.pathname === "/uas/oauth2/authorization" && url.searchParams.get("template") === "integrated";
+    fake.hangs = (url) => url.pathname === VIEW;
     const mine = session(fake);
-    await mine.signIn(PERSON);
-    expect(paths(fake)).toEqual([
-      "POST login.helen.fi/uas/oauth2/authorization",
-      "GET api.oma.helen.fi/v21/login",
-      "GET login.helen.fi/uas/oauth2/authorization",
-      "GET login.helen.fi/uas/authn/view",
-      "POST login.helen.fi/uas/authn/view",
-      "GET api.oma.helen.fi/v20/",
-    ]);
-    expect(await list(mine)).toHaveProperty("contracts");
-  });
-
-  test("and when helen.fi's page has no form", async () => {
-    const fake = new FakeHelen();
-    fake.instead = (url, method) => (method === "POST" && url.pathname.endsWith("/authorization") ? { status: 200, type: "text/html", body: "<p>Muuttanut</p>" } : undefined);
-    await session(fake).signIn(PERSON);
-    expect(withPassword(fake)).toHaveLength(1);
-  });
-
-  test("sends no password when neither is answered", async () => {
-    const fake = new FakeHelen();
-    fake.hangs = (url) => url.pathname === "/uas/authn/view";
-    expect(await problemOf(session(fake).signIn(PERSON))).toBe("no-answer");
-    expect(withPassword(fake)).toEqual([]);
-    expect(fake.requests).toHaveLength(5);
+    expect(await problemOf(mine.signIn(PERSON))).toBe("no-answer");
+    const other = new FakeHelen();
+    other.instead = (url) => (url.pathname === VIEW ? { status: 200, type: "text/html", body: "<p>Muuttanut</p>" } : undefined);
+    expect(await problemOf(session(other).signIn(PERSON))).toBe("unexpected");
+    for (const { requests } of [fake, other]) expect(requests).toHaveLength(2);
+    expect(withPassword(fake).concat(withPassword(other))).toEqual([]);
+    expect(mine.progress).toBe("begun");
   });
 
   test("tries a wrong password once, and never again by itself", async () => {
@@ -95,6 +83,7 @@ describe("signing in", () => {
     fake.hangs = (_, method) => method === "POST" && fake.requests.length > 2;
     const mine = session(fake);
     expect(await problemOf(mine.signIn(PERSON))).toBe("no-answer");
+    expect(mine.progress).toBe("password sent");
     expect(await problemOf(mine.signIn(PERSON))).toBe("wrong-login");
     expect(withPassword(fake)).toHaveLength(1);
   });
@@ -104,7 +93,7 @@ describe("signing in", () => {
     ["a form without encryption", { status: 200, type: "text/html", body: '<form action="http://login.helen.fi/uas" method="post"><input name="username"><input name="password"></form>' }],
   ])("doesn't send the password to %s", async (_, page) => {
     const fake = new FakeHelen();
-    fake.instead = (url) => (url.pathname === "/uas/authn/view" ? page : undefined);
+    fake.instead = (url) => (url.pathname === VIEW ? page : undefined);
     expect(await problemOf(session(fake).signIn(PERSON))).toBe("unexpected");
     expect(withPassword(fake)).toEqual([]);
   });
@@ -114,7 +103,7 @@ describe("signing in", () => {
       const fake = new FakeHelen();
       fake.afterPassword = { status, location };
       expect(await problemOf(session(fake).signIn(PERSON))).toBe(problem);
-      expect(paths(fake).at(-1)).toBe("POST login.helen.fi/uas/authn/view");
+      expect(paths(fake).at(-1)).toBe(SUBMIT);
     }
   });
 
@@ -122,16 +111,7 @@ describe("signing in", () => {
     const fake = new FakeHelen();
     fake.afterPassword = { status: 200, type: "text/html", body: '<form action="/uas/otp" method="post"><input name="otp"></form>' };
     expect(await problemOf(session(fake).signIn(PERSON))).toBe("extra-step");
-    expect(paths(fake).at(-1)).toBe("POST login.helen.fi/uas/authn/view");
-  });
-
-  test("asks for the token itself when the sign-in gives only cookies", async () => {
-    const fake = new FakeHelen();
-    fake.tokenOnlyByRefresh = true;
-    const mine = session(fake);
-    await mine.signIn(PERSON);
-    expect(paths(fake).at(-1)).toBe("POST api.oma.helen.fi/v28/refresh");
-    expect(await list(mine)).toHaveProperty("contracts");
+    expect(paths(fake).at(-1)).toBe(SUBMIT);
   });
 
   test("doesn't go round in circles", async () => {
@@ -153,14 +133,14 @@ describe("a refusal", () => {
   ] as const;
 
   test.each(refusals)("of the sign-in, by %s, ends everything", async (_, answer) => {
-    // At the first request, at the sign-in form, and at the password
+    // At the first request, at the sign-in form, and at the password. The last may not even be tried again.
     for (const at of [1, 2, 3]) {
       const fake = new FakeHelen();
       fake.instead = () => (fake.requests.length === at ? answer : undefined);
       const mine = session(fake);
       expect(await problemOf(mine.signIn(PERSON))).toBe("stopped");
-      expect(await problemOf(mine.renew())).toBe("stopped");
-      expect(await problemOf(mine.signIn(PERSON))).toMatch(at === 3 ? "wrong-login" : "stopped");
+      expect(await problemOf(list(mine))).toBe("signed-out");
+      expect(await problemOf(mine.signIn(PERSON))).toBe("wrong-login");
       expect(fake.requests).toHaveLength(at);
     }
   });
@@ -191,16 +171,40 @@ describe("going on without the password", () => {
   test("asks for a new token as Oma Helen does, from what was saved", async () => {
     const fake = new FakeHelen();
     const { saved } = await signedIn(fake);
-    fake.forgetLogins();
-    fake.clock += 2 * 24 * 3_600_000;
-    const later = session(fake, JSON.parse(JSON.stringify(saved)) as Saved);
+    fake.clock += 20 * HOUR;
+    const kept: Saved[] = [];
+    const keep = async (s: Saved) => void kept.push(JSON.parse(JSON.stringify(s)) as Saved);
+    const later = new Session({ send: fake.send, wait: fake.wait, now: fake.now, userAgent: "helen-mcp-app/test", saved: JSON.parse(JSON.stringify(saved)) as Saved, keep });
+    expect(later.goesOn).toBe(true);
     // The token is over by its own word, so it isn't tried first
     expect(await list(later)).toHaveProperty("contracts");
     expect(paths(fake)).toEqual(["POST api.oma.helen.fi/v28/refresh", "GET api.oma.helen.fi/v28/contract/list"]);
-    // Helen changed the cookie, and the new one was kept
-    fake.clock += 24 * 3_600_000;
-    expect(await list(session(fake, later.saved))).toHaveProperty("contracts");
+    // Helen changed the cookie: only what was kept then works, and what was saved before doesn't
+    expect(kept).toHaveLength(1);
+    fake.clock += 2 * HOUR;
+    expect(await problemOf(list(session(fake, saved)))).toBe("signed-out");
+    expect(await list(session(fake, kept[0]))).toHaveProperty("contracts");
     expect(fake.passwords).toBe(1);
+  });
+
+  test("keeps what's new before anything else is asked, and asks nothing when that fails", async () => {
+    const fake = new FakeHelen();
+    const { saved } = await signedIn(fake);
+    fake.clock += 2 * HOUR;
+    const deleted = new HelenError("signed-out", "Deleted meanwhile");
+    const later = new Session({ send: fake.send, wait: fake.wait, now: fake.now, userAgent: "x", saved, keep: () => Promise.reject(deleted) });
+    await expect(list(later)).rejects.toBe(deleted);
+    expect(paths(fake)).toEqual(["POST api.oma.helen.fi/v28/refresh"]);
+  });
+
+  test("knows by itself when a day has passed, and asks nothing then", async () => {
+    const fake = new FakeHelen();
+    const { saved } = await signedIn(fake);
+    fake.clock += 24 * HOUR;
+    const later = session(fake, saved);
+    expect(later.goesOn).toBe(false);
+    expect(await problemOf(list(later))).toBe("signed-out");
+    expect(fake.requests).toEqual([]);
   });
 
   test("asks again once when Helen ended the token early", async () => {
@@ -212,19 +216,6 @@ describe("going on without the password", () => {
     fake.instead = (url) => (url.pathname === "/v28/contract/list" ? { status: 401 } : undefined);
     expect(await problemOf(list(mine))).toBe("signed-out");
     expect(fake.requests).toHaveLength(6);
-  });
-
-  test("uses the login that Helen still remembers when there's no other way", async () => {
-    const fake = new FakeHelen();
-    fake.noRefresh = true;
-    const mine = await signedIn(fake);
-    fake.clock += 90 * 60_000;
-    expect(await list(mine)).toHaveProperty("contracts");
-    expect(fake.passwords).toBe(1);
-    fake.forgetLogins();
-    fake.clock += 90 * 60_000;
-    expect(await problemOf(list(mine))).toBe("signed-out");
-    expect(fake.passwords).toBe(1);
   });
 
   test("sends nothing at all without a sign-in", async () => {

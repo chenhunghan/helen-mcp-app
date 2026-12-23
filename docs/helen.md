@@ -1,73 +1,83 @@
 # What's known about Oma Helen
 
-Nothing here has been seen by this program on a real account yet. After a run of `npm run probe`, correct this page, `test/emulator/helen.ts` and the client, in that order. Never write whose account it was, or what was on it.
+There's no published interface. This is what the code relies on, and how it's known:
 
-Where a fact comes from:
-
-- **cli**: [oma-helen-cli](https://github.com/carohauta/oma-helen-cli) 1.8.0 (June 2026) and its [Home Assistant integration](https://github.com/carohauta/oma-helen-ha-integration), used by many until December 2026
-- **app**: the JavaScript of web.oma.helen.fi, as the Internet Archive has it from 6 July 2026
-- **page**: helen.fi's public pages, read in December 2026
+- **seen**: `npm run probe` on a real account, December 2026
+- **cli**: [oma-helen-cli](https://github.com/carohauta/oma-helen-cli) 1.8.0 (June 2026) and its [Home Assistant integration](https://github.com/carohauta/oma-helen-ha-integration)
+- **app**: the JavaScript of web.oma.helen.fi, as the Internet Archive has it from July 2026
+- **page**: helen.fi's public pages, December 2026
 - **guess**: nobody we know of has said so
+
+After a run of the probe, correct this page, then `test/emulator/helen.ts`, then the client. Never write whose account it was, or what was on it.
 
 ## Signing in
 
-There's no published interface. The person types a username and password. They can only choose these after signing in once with bank codes or a mobile certificate (page).
+A person can choose a username and password only after signing in once with bank codes or a mobile certificate (page). The program needs those two, and does what helen.fi's own page does (seen, first worked out by cli):
 
-1. `POST login.helen.fi/uas/oauth2/authorization?…` with helen.fi's own client id. helen.fi's sign-in page does this in a frame, with a form that has no fields (cli; page, in the Archive's copy from 2023). The answer is, or leads to, a page with `username` and `password` (cli).
-2. The form is sent to `login.helen.fi`. The answer is a page with a form that holds `code` and `state` (cli).
-3. `GET www.helen.fi/authResponse?code&state` gives a page with a link to Oma Helen's login. It names an old address and version: `api.oma.helen.fi/v21/login` is the one that answers (cli; page).
-4. That leads back to `login.helen.fi`, with Oma Helen's client id. It knows the person by then, and gives another form with `code` and `state` (cli).
-5. `GET` its address, `api.oma.helen.fi/v20/`, with both. This sets the cookie `access-token` for `.oma.helen.fi` (cli), and probably `device-id` and one for renewing (app, guess).
+1. `POST login.helen.fi/uas/oauth2/authorization?…` with helen.fi's client id leads to a page with a form: `username` and `password`.
+2. The form goes to `login.helen.fi`. A page comes back with a form that holds `code` and `state`.
+3. `GET www.helen.fi/authResponse?code&state` gives a page with a link to Oma Helen's login. It names an old address and version. `api.oma.helen.fi/v21/login` is the one that answers.
+4. That leads to `login.helen.fi` again, with Oma Helen's client id. It knows the person by then, and gives another form with `code` and `state`.
+5. `GET api.oma.helen.fi/v20/?code&state` sets the cookies `access-token`, `refresh-token` and `device-id`.
 
-Starting at step 3's `api.oma.helen.fi/v21/login` without a session gives a sign-in page too (cli). That it takes the username and password is a guess. The client tries it when step 1 leads nowhere, before any password is sent.
+After a wrong password, the form comes again (cli). Any other page after the password is taken for an extra step, and the program stops.
+
+Step 1 can fail: in December 2026 people wrote that [signing in times out](https://github.com/carohauta/oma-helen-ha-integration/issues/47) with the integration, though not in a browser. Nobody said why. The program had no such trouble from a home, under its own name (seen). From Cloudflare nobody has tried it.
 
 ## Staying signed in
 
-- `access-token` is a JWT with an end in `exp` (cli). How long it lasts isn't said anywhere.
-- Since some time between February and July 2026, Oma Helen gets a new one with `POST api.oma.helen.fi/v28/refresh`: no body, the cookies, and the cookie `device-id` in the header `x-device-id`. The answer has `access_token` (app). How long that works isn't known. **It decides whether the password must be kept.**
-- Without it, `api.oma.helen.fi/v21/login` gives a new token for as long as `login.helen.fi` remembers the person: 1 to 2 hours after the last use (cli).
+- `access-token` is a JWT whose `exp` is an hour ahead. Its cookie lasts 2 minutes, but the token goes in a header, so that doesn't matter (seen).
+- `POST api.oma.helen.fi/v28/refresh` gives a new one, as `access_token`. It has no body: the cookies go along, and `device-id` also in the header `x-device-id` (app, seen). It sets a new `refresh-token` too.
+- `refresh-token` and `device-id` last 24 hours. Renewing gives a new one of the first only (seen). So a sign-in lasts a day, however often it's renewed. That it can't go on without `device-id` is a guess.
+- So the password is kept, and used again when a question comes after that. What Helen answers to a renewal it refuses isn't known: 401 is a guess.
 
 ## Reading
 
-`GET api.oma.helen.fi/v28/…` with `Authorization: Bearer …` (cli, app). Versions change a few times a year, and old ones are switched off: v25 in February 2026, v28 since June.
+`GET api.oma.helen.fi/v28/…` with `Authorization: Bearer …` (seen). Versions change a few times a year, and old ones are switched off (cli).
 
 | Path | What |
 |---|---|
-| `contract/list?include_transfer=true&update=true&include_products=true` | Contracts, old ones too, with products and prices (cli). The app waits up to 2 minutes for it. |
-| `chart-data/{gsrn}/electricity?start&stop&resolution&channel` | Use in kWh, with exchange prices and weather, by `quarter`, `hour`, `day` or `month` (cli, app) |
-| `chart-data/{gsrn}/electricity-costs?…` | The same for costs, in fields such as `electricity_energy_cost_vat`, `electricity_energy_fixed_cost_vat` and `electricity_transfer_cost_vat` (app) |
-| `chart-data/electricity/spot-prices/daily?start&stop` | Exchange prices by the quarter (cli, app) |
+| `contract/list?include_transfer=true&update=true&include_products=true` | Contracts, old ones too, with products and prices. Helen's own app waits up to 2 minutes for it (app). `failed_sources` names systems that didn't answer. |
+| `chart-data/{gsrn}/electricity?start&stop&resolution&channel` | Use in kWh, exchange prices and the temperature |
+| `chart-data/{gsrn}/electricity-costs?…` | Costs in euros, in the same form |
+| `chart-data/electricity/spot-prices/daily?start&stop` | Exchange prices by the quarter |
 
-Not used yet (app): `invoice/list`, `spot-prices/summary`, `electricity-status-indicator/today`, `smart-electricity/usage-distribution-summary/monthly`, `vat/electricity`.
+- `resolution` is `quarter`, `day` or `month` (seen), or `hour` (cli). For costs, `month` is the one seen.
+- `channel` is `oh` for people. `osv` is for grid transfer without Helen's electricity, `yh` for companies (app, cli).
+- `start` and `stop` are Finnish midnights in UTC. By the month, both are the first of a month (app, seen).
+- Use comes about a day late (seen), sometimes more (cli). Until then it's null. A later answer can correct an earlier one (cli).
+- Quarters add up to the day (seen). How long a time Helen answers by the day is a guess: the program asks at most 800 days.
+- 403 with the type `/problems/chart-data/no-relevant-contract` only means that there was no contract in that time (cli).
+- With `osv`, more than 1461 days in one question gives status 200, only nulls, and `missing_series` (cli, once).
 
-- `channel` is `oh` for people, `osv` when Helen only brings the electricity, `yh` for companies (app, cli).
-- `start` and `stop` are Finnish midnights in UTC. By the month, both are the first of a month (app).
-- The newest days come late: usually a day or two, sometimes more. They're null until then (cli).
-- Status 403 with the type `/problems/chart-data/no-relevant-contract` only means that there was no contract in that time. A time that's partly before the first contract works (cli).
-- With `osv`, more than 1461 days in one question gives status 200, only nulls, and `missing_series` (cli, one measurement).
-- A later answer can correct an earlier value (cli).
+### Costs
 
-## The timeouts of December 2026
+- `electricity_energy_cost` and `electricity_energy_fixed_cost` are separate: the electricity and the monthly fees (app). Each also comes with tax, `…_vat` (seen).
+- They hold nothing for grid transfer (seen with `oh`).
+- Helen says that they include its margin and value added tax, and that they're calculated from use and aren't necessarily what's billed (app).
+- Whether this month's fees are only for the days so far is a guess. The answer shows what Helen gives.
+- `purchased_electricity_spot_prices_vat` is the average exchange price at the times when the person used electricity: by the day and the month, not by the quarter (seen; the meaning from app). `electricity_spot_prices_vat` is the plain average.
 
-[Issue 47](https://github.com/carohauta/oma-helen-ha-integration/issues/47) of the integration, opened on 5 December: signing in has timed out since about the 1st, while a browser on the same network works. On 11 December a second person wrote that their last data was from the 8th. There's no answer from the makers, and nothing newer up to 23 December.
+### Exchange prices
 
-The error's trace says more than its text. It comes from `resolve_redirects`, so step 1's first request **was answered**, with a redirect, and the next one to `login.helen.fi` got no answer in 30 seconds. No password was sent by then.
+- They're without the contract's margin, with tax in `…_vat` (app). `…_hour_average` has the hour's average (seen).
+- The next day's prices come at about 15 (page). What Helen answers before that is a guess. If it's an error, the program asks for today only.
+- Forecasts are series of their own. The program doesn't use them.
 
-Guesses, the likelier first:
+### Contracts
 
-- Something in front of `login.helen.fi` lets some programs hang. The integration says it's `python-requests`, and asks every 3 hours, longer than a login is remembered, so it signs in anew about 8 times a day. That two people lost it a week apart fits this better than a change of the sign-in for everybody.
-- The page after the redirect changed in a way that a browser handles and `requests` doesn't.
-
-If it's the first, this program may be treated the same. It says honestly what it is, and never looks like a browser to get through.
+- `end_date` is the first day without the contract. None means that it goes on (app).
+- In `components`, `is_base_price` marks a monthly fee, `prices` holds earlier and later prices, and `status` tells a real one (`valid`) from a `prediction` (app).
+- `product_subtypes` holds `spot-electricity` when the price follows the exchange (app).
+- `fixed_term_end_date` is taken as the end of a fixed term (guess), `attributes.contract_renewal` as the contract that follows (app).
+- An open-ended contract has [14 days' notice](https://www.helen.fi/sahko/sahkosopimus/toistaiseksi-voimassa-oleva-sahkosopimus). A fixed-term one [runs to its end](https://www.helen.fi/sahko/sahkosopimus/maaraaikainen-sahkosopimus) (page).
 
 ## Helen's terms
 
-From the [conditions of use for online services](https://www.helen.fi/en/customer-support/private-customers/conditions/conditions-of-use-for-online-services), read on 23 December 2026. Neither they nor the [Finnish ones](https://www.helen.fi/asiakastuki/henkiloasiakkaat/sopimusehdot-ja-rekisteriselosteet/sahkoisten-palveluiden-kayttoehdot) mention robots, scripts or automated use.
+From the [conditions of use for online services](https://www.helen.fi/en/customer-support/private-customers/conditions/conditions-of-use-for-online-services), December 2026. Neither they nor the [Finnish ones](https://www.helen.fi/asiakastuki/henkiloasiakkaat/sopimusehdot-ja-rekisteriselosteet/sahkoisten-palveluiden-kayttoehdot) mention robots, scripts or automated use.
 
-- 3: "To use the service, the User needs an internet browser or a suitable mobile application"
 - 7: "The User has no right to publish or transfer the Service or a part thereof. This applies to transfers with and without consideration and situations where the Service is made available to third parties. The User has no right to produce another work or service based on the Service or a part thereof."
-- 7: no right "to commercially utilise in his own operations the Service or a part thereof, any special features of the Service or any reporting or other information that may present itself in the Service without specific advance written consent by Helen"
+- 8: "Helen shall retain the right to prevent the use of the Service if it has reasonable grounds to suspect that the Service is being used to disseminate unauthorised material as detailed above or is otherwise in contravention of good practice or legislation."
 - 9: "The User shall be responsible for the safe keeping of his user ID and password and preventing them from ending up in the knowledge or possession of outsiders. The User shall be liable for all usage under his own IDs"
-- 18: "The User shall have no right to transfer the right to use the Service or any agreement signed on the Service to a third party."
 
 Don't write anywhere that this use is allowed.
