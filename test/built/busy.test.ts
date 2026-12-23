@@ -45,6 +45,23 @@ afterAll(async () => {
 const sent = (page: Page, button: string) =>
   page.evaluate(`{ const submitter = document.querySelector("${button}"); submitter.focus(); submitter.form.dispatchEvent(new SubmitEvent("submit", { submitter, bubbles: true, cancelable: true })); }`);
 
+/** What a screen reader finds: each thing's role and name. */
+async function heard(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  await cdp.detach();
+  return nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value as string, name: n.name?.value as string, is: Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value.value as unknown])) }));
+}
+/** How many times it says this. */
+const says = async (page: Page, words: string) => (await heard(page)).filter((n) => n.role === "StaticText" && n.name === words).length;
+
+/** Opens a page whose time stands still until the test moves it: by itself, Playwright's clock goes on. */
+const stopped = async (page: Page, url: string) => {
+  await page.clock.install({ time: 0 });
+  await page.goto(url);
+  await page.clock.pauseAt(3_600_000);
+};
+
 /** The contrast between a button's words and the button, as WCAG counts it. */
 const CONTRAST = `(() => {
   const light = (color) => { const [r, g, b] = color.match(/[\\d.]+/g).map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05; };
@@ -59,19 +76,11 @@ describe.each(["en", "fi"] as const)("a pressed button, in %s", (language) => {
   it.each(["light", "dark"] as const)("says that its answer is on its way, for everyone, when it's %s", async (colorScheme) => {
     const context = await browser.newContext({ colorScheme, reducedMotion: "no-preference" });
     const page = await context.newPage();
-    const cdp = await context.newCDPSession(page);
-    /** What a screen reader finds: each thing's role and name */
-    const heard = async () => {
-      const { nodes } = await cdp.send("Accessibility.getFullAXTree");
-      return nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value as string, name: n.name?.value as string, is: Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value.value as unknown])) }));
-    };
-    const says = async (words: string) => (await heard()).filter((n) => n.role === "StaticText" && n.name === words).length;
     const moving = () => page.evaluate("document.getAnimations().length");
-    await page.clock.install();
     await page.goto(`${origin}/${language}`);
     const button = page.locator("button.go");
     const size = await button.boundingBox();
-    expect(await says(w.loggingIn)).toBe(0);
+    expect(await says(page, w.loggingIn)).toBe(0);
 
     await sent(page, "button.go");
     expect(await page.locator(".busy").innerText()).toBe(w.loggingIn);
@@ -79,25 +88,39 @@ describe.each(["en", "fi"] as const)("a pressed button, in %s", (language) => {
     expect(await button.boundingBox()).toEqual(size);
     expect(await page.evaluate("document.activeElement.className")).toBe("go");
     expect(await page.evaluate(CONTRAST)).toBeGreaterThan(4.5);
-    await accessible(page);
     // Read out once, from a status that was there before; the button keeps its name
-    expect(await says(w.loggingIn)).toBe(1);
-    expect(await heard()).toContainEqual({ role: "button", name: w.logIn, is: expect.objectContaining({ disabled: true, focused: true }) });
-    expect(await heard()).toContainEqual({ role: "status", name: "", is: expect.objectContaining({ live: "polite", atomic: true }) });
+    expect(await says(page, w.loggingIn)).toBe(1);
+    expect(await heard(page)).toContainEqual({ role: "button", name: w.logIn, is: expect.objectContaining({ disabled: true, focused: true }) });
+    expect(await heard(page)).toContainEqual({ role: "status", name: "", is: expect.objectContaining({ live: "polite", atomic: true }) });
 
     // Something turns, unless the person wants nothing to move
     expect(await moving()).toBe(1);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect.poll(moving).toBe(0);
+    expect(await moving()).toBe(0);
 
-    await page.clock.runFor(7_900);
-    expect(await says(w.stillLoggingIn)).toBe(0);
-    await page.clock.runFor(200);
-    expect(await says(w.stillLoggingIn)).toBe(1);
-    expect((await page.getByText(w.stillLoggingIn).boundingBox())!.width).toBeGreaterThan(100);
-    expect(await page.locator(".busy").innerText()).toBe(w.loggingIn);
+    // Last, as it takes a while: after 8 seconds the page says more
     await accessible(page);
     await context.close();
+  });
+
+  it("says after 8 seconds that it's still going on", async () => {
+    const page = await browser.newPage();
+    await stopped(page, `${origin}/${language}`);
+    await sent(page, "button.go");
+    await page.clock.runFor(7_999);
+    expect(await says(page, w.stillLoggingIn)).toBe(0);
+    await page.clock.runFor(1);
+    expect(await says(page, w.stillLoggingIn)).toBe(1);
+    expect(await says(page, w.loggingIn)).toBe(0);
+    expect((await page.getByText(w.stillLoggingIn).boundingBox())!.width).toBeGreaterThan(100);
+    expect(await page.locator(".busy").innerText()).toBe(w.loggingIn);
+    // The check itself needs time to go on
+    await page.clock.resume();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await accessible(page);
+    }
+    await page.close();
   });
 
   it("has room for its words on a small phone with text twice as large", async () => {
@@ -132,8 +155,7 @@ describe("a button like any other", () => {
 
   it("says nothing later, once it's back", async () => {
     const page = await browser.newPage();
-    await page.clock.install();
-    await page.goto(`${origin}/en`);
+    await stopped(page, `${origin}/en`);
     await sent(page, "button.go");
     await page.evaluate(`dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))`);
     await normal(page);
