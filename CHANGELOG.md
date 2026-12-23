@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.2.0...helen-mcp-app-v0.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* tell Muse what the token address is for ([#5](https://github.com/chenhunghan/helen-mcp-app/issues/5)) ([1024ff3](https://github.com/chenhunghan/helen-mcp-app/commit/1024ff366e514d8a96390e5d4fca6611dd94365f))
+
 ## [0.2.0](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.1.0...helen-mcp-app-v0.2.0) (2026-12-23)
 
 
