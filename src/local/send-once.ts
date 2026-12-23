@@ -4,9 +4,7 @@
  * password must go out once.
  */
 import { request } from "node:https";
-import { NoAnswer, type Reply, type Send } from "../helen/send.ts";
-
-const MOST_BYTES = 8 * 1024 * 1024;
+import { MOST_BYTES, NoAnswer, type Reply, type Send } from "../helen/send.ts";
 
 export const sendOnce: Send = ({ url, method, headers, body, timeoutMs }) =>
   new Promise<Reply>((resolve, reject) => {
@@ -15,15 +13,18 @@ export const sendOnce: Send = ({ url, method, headers, body, timeoutMs }) =>
     const fail = () => reject(new NoAnswer(reached, signal.aborted));
     const length = method === "POST" ? { "Content-Length": String(Buffer.byteLength(body ?? "")) } : {};
     // Uncompressed: nothing here unpacks an answer
-    const req = request(url, { method, headers: { ...headers, ...length, "Accept-Encoding": "identity" }, agent: false, signal });
+    const req = request(url.href, { method, headers: { ...headers, ...length, "Accept-Encoding": "identity" }, agent: false, signal });
     req.once("socket", (socket) => socket.once("secureConnect", () => (reached = "connection")));
     req.once("response", (res) => {
       reached = "beginning";
       const chunks: Buffer[] = [];
       let size = 0;
       res.on("data", (chunk: Buffer) => {
-        if ((size += chunk.length) > MOST_BYTES) req.destroy();
-        else chunks.push(chunk);
+        chunks.push(chunk);
+        if ((size += chunk.length) <= MOST_BYTES) return;
+        // First, or what has come so far could still pass for the whole answer
+        fail();
+        req.destroy();
       });
       res.once("end", () =>
         resolve({

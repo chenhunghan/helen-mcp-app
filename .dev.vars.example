@@ -1,0 +1,3 @@
+# The Deploy to Cloudflare form asks for each secret here. Choose a new PIN only
+# you know, at least 4 characters. Not your Helen password.
+OWNER_PIN=

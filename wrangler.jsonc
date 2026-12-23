@@ -1,0 +1,22 @@
+// helen-mcp-app as a self-hosted Cloudflare Worker (remote MCP server).
+// Never rename the bindings or the Durable Object class; migrations are append-only.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "helen-mcp-app",
+  "main": "src/index.ts",
+  // Its address, until there's a custom domain
+  "workers_dev": true,
+  // docs/update-helen-mcp-app.yml, for the link that turns on updates
+  "rules": [{ "type": "Text", "globs": ["**/*.yml"], "fallthrough": true }],
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Stored in the EU (src/env.ts), and that's also where the requests to Helen leave from
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "HelenVault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HelenVault"] }],
+  // The OAuth provider's clients and grants. No id: Cloudflare creates the
+  // namespace on the first deploy.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // How a home uses electricity is private: Cloudflare stores no logs of this Worker
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "upload_source_maps": false
+}

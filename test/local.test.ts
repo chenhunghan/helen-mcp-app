@@ -4,8 +4,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import pkg from "../package.json" with { type: "json" };
+import { fetchOnce } from "../src/fetch-once.ts";
+import { MOST_BYTES } from "../src/helen/send.ts";
 import { sendOnce } from "../src/local/send-once.ts";
-import { apart, Cancelled, typed, type Terminal } from "../src/local/type.ts";
+import { apart, Cancelled, typed, type Terminal } from "../scripts/type.ts";
 import { FakeHelen, PERSON, PRIVATE } from "./emulator/helen.ts";
 
 const closing: (() => void)[] = [];
@@ -26,9 +29,9 @@ describe("one request", () => {
   }
 
   test("brings back the answer, and goes out once, also after a 421", async () => {
-    const { ask, heard } = await against((req, res) => res.writeHead(421, { "Set-Cookie": ["a=1", "b=2"], "X-Own": "yes" }).end(`${req.method} ${req.headers.host} ${req.url} ${req.headers["user-agent"]} ${req.headers["content-length"]} ä`));
+    const { ask, heard } = await against((req, res) => res.writeHead(421, { "Set-Cookie": ["a=1", "b=2"], "X-Own": "yes" }).end(`${req.method} ${req.headers.host} ${req.url} ${req.headers["user-agent"]} ${req.headers["accept-encoding"]} ${req.headers["content-length"]} ä`));
     const reply = await ask(5000, "POST");
-    expect([reply.status, reply.setCookies, reply.headers.get("X-Own"), reply.headers.get("other"), reply.body]).toEqual([421, ["a=1", "b=2"], "yes", null, "POST login.helen.fi /uas?a=1 helen-mcp-app/test 0 ä"]);
+    expect([reply.status, reply.setCookies, reply.headers.get("X-Own"), reply.headers.get("other"), reply.body]).toEqual([421, ["a=1", "b=2"], "yes", null, "POST login.helen.fi /uas?a=1 helen-mcp-app/test identity 0 ä"]);
     expect(heard()).toBe(1);
   });
 
@@ -39,10 +42,46 @@ describe("one request", () => {
     await expect(half.ask(200)).rejects.toMatchObject({ timedOut: true, reached: "beginning" });
     const broken = await against((req) => void req.socket.destroy());
     await expect(broken.ask()).rejects.toMatchObject({ timedOut: false });
+    const breaksOff = await against((_, res) => void res.writeHead(200, { "Content-Length": "100" }).write("half", () => res.destroy()));
+    await expect(breaksOff.ask()).rejects.toMatchObject({ timedOut: false, reached: "beginning" });
+    const switches = await against((_, res) => void res.socket!.end("HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: x\r\n\r\n"));
+    await expect(switches.ask()).rejects.toMatchObject({ timedOut: false });
+  });
+
+  test("takes a part of an answer that's too long for nothing", async () => {
+    const sized = (size: number) => against((_, res) => void res.end("x".repeat(size)));
+    expect((await (await sized(MOST_BYTES)).ask(20_000)).body).toHaveLength(MOST_BYTES);
+    await expect((await sized(MOST_BYTES + 1)).ask(20_000)).rejects.toMatchObject({ reached: "beginning", timedOut: false });
   });
 
   test("never leaves this computer in a test", async () => {
     await expect(sendOnce({ url: new URL("https://login.helen.fi/"), method: "GET", headers: {}, timeoutMs: 1000 })).rejects.toMatchObject({ reached: "nothing" });
+  });
+});
+
+describe("one request from Cloudflare", () => {
+  /** As the Worker sends it: with fetch() */
+  async function against(listener: RequestListener) {
+    let heard = 0;
+    const server = createServer((req, res) => (heard++, listener(req, res)));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closing.push(() => (server.closeAllConnections(), void server.close()));
+    const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/uas?a=1`);
+    return { ask: (timeoutMs = 5000) => fetchOnce({ url, method: "POST", headers: { "User-Agent": "helen-mcp-app/test" }, body: "b=ä", timeoutMs }), heard: () => heard };
+  }
+
+  test("brings back the answer, and follows no redirect", async () => {
+    const { ask, heard } = await against((req, res) => res.writeHead(302, { "Set-Cookie": ["a=1", "b=2"], Location: "/other" }).end(`${req.method} ${req.url} ${req.headers["user-agent"]} ä`));
+    const reply = await ask();
+    expect([reply.status, reply.setCookies, reply.headers.get("location"), reply.body]).toEqual([302, ["a=1", "b=2"], "/other", "POST /uas?a=1 helen-mcp-app/test ä"]);
+    expect(heard()).toBe(1);
+  });
+
+  test("gives up in time, and takes a part for nothing", async () => {
+    await expect((await against(() => undefined)).ask(100)).rejects.toMatchObject({ timedOut: true });
+    await expect((await against((_, res) => void res.writeHead(200, { "Content-Length": "100" }).write("half"))).ask(200)).rejects.toMatchObject({ timedOut: true, reached: "beginning" });
+    expect((await (await against((_, res) => void res.end("x".repeat(MOST_BYTES)))).ask(20_000)).body).toHaveLength(MOST_BYTES);
+    await expect((await against((_, res) => void res.end("x".repeat(MOST_BYTES + 1)))).ask(20_000)).rejects.toMatchObject({ timedOut: false, reached: "beginning" });
   });
 });
 
@@ -84,8 +123,8 @@ describe("typing in the terminal", () => {
 /** The program as a person starts it, on a terminal that's only pretended (test/support/terminal.mjs). */
 describe("npm run probe", () => {
   async function run(typing: string, address = "") {
-    const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
-    const program = spawn(process.execPath, ["--import", path("support/offline.mjs"), "--import", path("support/terminal.mjs"), path("../src/local/index.ts")], { env: { ...process.env, FAKE_HELEN: address, TYPED: typing, NODE_OPTIONS: "" } });
+    const path = (name: string) => fileURLToPath(new URL(name, import.meta.url).href);
+    const program = spawn(process.execPath, ["--import", path("support/offline.mjs"), "--import", path("support/terminal.mjs"), path("../scripts/probe.ts")], { env: { ...process.env, FAKE_HELEN: address, TYPED: typing, NODE_OPTIONS: "" } });
     let said = "";
     for (const stream of [program.stdout, program.stderr]) stream.setEncoding("utf8").on("data", (text: string) => (said += text));
     const code = await new Promise<number | null>((resolve) => program.once("close", resolve));
@@ -100,12 +139,12 @@ describe("npm run probe", () => {
     const { address, close } = await fake.listen();
     closing.push(close);
     const { code, said, left } = await run(`${PERSON.username}\r${PERSON.password}\r`, address);
-    expect(left).toContain("Everything worked. 15 requests");
+    expect(left).toContain("Everything worked. 17 requests");
     expect(code).toBe(0);
     expect(said).toContain(PERSON.username);
     expect(said).not.toContain(PERSON.password);
     expect(PRIVATE.filter((word) => left.toLowerCase().includes(word.toLowerCase()))).toEqual([]);
-    expect(new Set(fake.requests.map((r) => r.headers["user-agent"]))).toEqual(new Set(["helen-mcp-app/0.0.0"]));
+    expect(new Set(fake.requests.map((r) => r.headers["user-agent"]))).toEqual(new Set([`helen-mcp-app/${pkg.version}`]));
   });
 
   test("sends nothing when nothing is typed, or when it's stopped", { timeout: 30_000 }, async () => {
