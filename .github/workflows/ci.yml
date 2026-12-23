@@ -28,7 +28,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:built -- test/built/worker.test.ts
+      - run: npm run test:built -- test/built/worker.test.ts test/built/busy.test.ts
       - run: npm audit
 
   # The command for people's own computers, on the oldest Node.js it takes and on the newest

@@ -18,6 +18,8 @@ const OMALLA_KONEELLA = `<a href="${pkg.homepage}" target="_blank" rel="noopener
 const en = {
   errorPrefix: "Error: ",
   next: "Next",
+  /** On a pressed button until the next page comes */
+  oneMoment: "One moment…",
   back: "Back",
   settings: "Settings",
   closePage: "You can close this page.",
@@ -98,6 +100,8 @@ const en = {
   username: "Oma Helen username",
   password: "Oma Helen password",
   logIn: "Log in",
+  loggingIn: "Logging in…",
+  stillLoggingIn: "Still logging in. It's taking longer than usual.",
   isKept: "Your username and password are kept here, locked, because Helen ends a login after a day.",
   isItSafe: "Is that safe?",
   isItSafeWhy: (here: boolean) =>
@@ -207,6 +211,7 @@ export type Words = typeof en;
 const fi: Words = {
   errorPrefix: "Virhe: ",
   next: "Jatka",
+  oneMoment: "Hetki…",
   back: "Takaisin",
   settings: "Asetukset",
   closePage: "Voit sulkea tämän sivun.",
@@ -279,6 +284,8 @@ const fi: Words = {
   username: "Oma Helenin käyttäjätunnus",
   password: "Oma Helenin salasana",
   logIn: "Kirjaudu",
+  loggingIn: "Kirjaudutaan…",
+  stillLoggingIn: "Kirjaudutaan vielä. Tämä kestää tavallista pidempään.",
   isKept: "Tunnus ja salasana säilytetään täällä lukittuina, koska Helen päättää kirjautumisen vuorokauden jälkeen.",
   isItSafe: "Onko se turvallista?",
   isItSafeWhy: (here) =>

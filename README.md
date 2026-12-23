@@ -17,7 +17,7 @@ We don't claim that Helen allows this. You use it at your own risk.
 This is how it behaves:
 
 - **It asks Helen only when you ask something.** Nothing runs in the background, and nothing keeps the login awake.
-- **One request at a time,** with pauses between them, and at most 60 questions an hour.
+- **One request at a time,** with a pause before each new thing it asks for, and at most 60 questions an hour.
 - **It says what it is:** each request names helen-mcp-app and its version, and nothing about you.
 - **If Helen refuses, limits it or asks for a captcha, it stops for an hour** and says so. It never tries to get around that.
 

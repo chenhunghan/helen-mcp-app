@@ -20,6 +20,8 @@ A person can choose a username and password only after signing in once with bank
 4. That leads to `login.helen.fi` again, with Oma Helen's client id. It knows the person by then, and gives another form with `code` and `state`.
 5. `GET api.oma.helen.fi/v20/?code&state` sets the cookies `access-token`, `refresh-token` and `device-id`.
 
+That's nine requests one after another, which took a little over five seconds (seen). The program waits a second before the password. It leaves the pages that come after it at once: they hold nothing for a person to fill in, so a browser goes on by itself (guess).
+
 After a wrong password, the form comes again (cli). Any other page after the password is taken for an extra step, and the program stops.
 
 Step 1 can fail: in December 2026 people wrote that [signing in times out](https://github.com/carohauta/oma-helen-ha-integration/issues/47) with the integration, though not in a browser. Nobody said why. The program had no such trouble from a home, under its own name (seen). From Cloudflare nobody has tried it.

@@ -8,7 +8,7 @@
 import { readCookie, setCookie } from "./cookies.ts";
 import { Sealer, ipNetwork, randomId } from "./crypto.ts";
 import { encryptionKey, pinIsDigits, vaultOf, type Env } from "./env.ts";
-import { TICK, ask, escapeHtml, field, page, pinField, type PageOptions } from "./html.ts";
+import { TICK, ask, escapeHtml, field, page, pinField, takesLong, type PageOptions } from "./html.ts";
 import { checkSignInLink } from "./signin-link.ts";
 import { LIMITS, type PinResult, type SignInFailure, type SignInTransaction } from "./vault.ts";
 import { pageLanguage, wordsIn, type PageLanguage, type Words } from "./words.ts";
@@ -211,7 +211,7 @@ ${form(`${fields}<div class="end"><button class="go">${w.allow}</button>${forgot
     w.logInTo,
     `${problem ? "" : `<p>${w.isKept}</p>`}
 ${form(`<input type="hidden" name="try" value="${tx.tries ?? 0}"><div class="fields">${field({ name: "username", label: w.username, autocomplete: "username", value: typed.username, wrong, attributes: `autocapitalize="none" spellcheck="false"` })}${field({ name: "password", label: w.password, type: "password", autocomplete: "current-password" })}</div>
-<div class="end"><button class="go">${w.logIn}</button>${ask(w.isItSafe, w.isItSafeWhy(!!env.LOCAL))}${why}</div>`)}`,
+<div class="end"><button class="go"${takesLong(w.loggingIn, w.stillLoggingIn)}>${w.logIn}</button>${ask(w.isItSafe, w.isItSafeWhy(!!env.LOCAL))}${why}</div>`)}`,
   );
 }
 
