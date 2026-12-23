@@ -1,0 +1,26 @@
+{
+  "name": "helen-mcp-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Ask your own AI assistant about your own electricity at Helen in Finland: use, costs, prices and contract. Unofficial, not connected to Helen.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "check": "tsc",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run",
+    "probe": "node src/local/index.ts"
+  },
+  "dependencies": {
+    "htmlparser2": "12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "oxlint": "1.99.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
