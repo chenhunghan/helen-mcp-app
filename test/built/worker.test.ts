@@ -1,17 +1,18 @@
 /** The Worker's own bundle in workerd, with its OAuth, an assistant's MCP client, and a person's browser. */
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { unstable_readConfig } from "wrangler";
 import pkg from "../../package.json" with { type: "json" };
 import { wordsIn } from "../../src/words.ts";
 import { FakeHelen, PERSON } from "../emulator/helen.ts";
+import { OFFLINE, accessible } from "./browser.ts";
 import { ROOT, WORKER } from "./build.ts";
+import { until } from "./computer.ts";
 
 const PIN = "2468";
 const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
@@ -110,22 +111,72 @@ describe("the Worker", () => {
 });
 
 describe("a person with a browser", () => {
-  const axe = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
   let browser: Browser;
-  // Whatever a page names, this browser finds no way out of this computer
-  beforeAll(async () => void (browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"] })));
+  beforeAll(async () => void (browser = await chromium.launch(OFFLINE)));
   afterAll(() => browser?.close());
 
-  const accessible = async (page: Page) => {
-    // Evaluated by the test, so the page's CSP doesn't apply to it
-    await page.evaluate(axe);
-    const violations = await page.evaluate(async () => {
-      const { axe } = globalThis as unknown as { axe: { run(d: unknown, o: object): Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
-      const found = await axe.run((globalThis as unknown as { document: unknown }).document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] });
-      return found.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" ")}`);
+  it.each(["fi-FI", "en-GB"] as const)("sees at once that a login is on its way, and sends it once, in %s", async (locale) => {
+    const w = wordsIn(locale.slice(0, 2) as "fi" | "en");
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    const heading = (name: string) => page.getByRole("heading", { level: 1, name }).waitFor();
+    const enterPin = async () => {
+      await heading(w.enterPin);
+      await page.getByLabel(w.yourPin).fill(PIN);
+      await page.getByRole("button", { name: w.next, exact: true }).click();
+      await heading(w.logInTo);
+    };
+    // Nothing can be asked of a page whose answer is on its way, so it tells by itself, after each press
+    const told: { ignored: boolean; shows: string; says: string }[] = [];
+    page.on("console", (m) => m.text().startsWith("{") && told.push(JSON.parse(m.text()) as (typeof told)[number]));
+    await page.addInitScript({
+      content: `addEventListener("submit", (event) => setTimeout(() => console.log(JSON.stringify({
+        ignored: event.defaultPrevented, shows: document.querySelector(".busy")?.textContent, says: document.querySelector("[role=status]")?.textContent }))))`,
     });
-    expect(violations).toEqual([]);
-  };
+
+    await page.goto(origin);
+    await enterPin();
+    // Back, and the button there works again
+    await page.goBack();
+    await enterPin();
+
+    await page.getByLabel(w.username).fill(PERSON.username);
+    await page.getByLabel(w.password).fill(PERSON.password);
+    const { x, y } = (await page.getByRole("button", { name: w.logIn, exact: true }).boundingBox())!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    helen.before = () => held;
+    let posts = 0;
+    page.on("request", (request) => request.method() === "POST" && posts++);
+    told.length = 0;
+    await page.mouse.click(x + 9, y + 9);
+    await page.mouse.click(x + 9, y + 9);
+    await page.keyboard.press("Enter");
+    await until("three presses", () => told.length === 3);
+    const busy = { shows: w.loggingIn, says: w.loggingIn };
+    expect(told).toEqual([{ ignored: false, ...busy }, { ignored: true, ...busy }, { ignored: true, ...busy }]);
+    await until("Helen to be asked", () => helen.requests.length > 0);
+    release();
+    await heading(w.loggedIn);
+    expect(posts).toBe(1);
+    expect(helen.passwords).toBe(1);
+    await context.close();
+  });
+
+  it("logs in without scripts as well", async () => {
+    const w = wordsIn("en");
+    const context = await browser.newContext({ locale: "en-GB", javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.getByLabel(w.yourPin).fill(PIN);
+    await page.getByRole("button", { name: w.next, exact: true }).click();
+    await page.getByLabel(w.username).fill(PERSON.username);
+    await page.getByLabel(w.password).fill(PERSON.password);
+    await page.getByRole("button", { name: w.logIn, exact: true }).click();
+    await page.getByRole("heading", { level: 1, name: w.loggedIn }).waitFor();
+    expect(helen.passwords).toBe(1);
+    await context.close();
+  });
 
   it.each(["fi-FI", "en-GB"] as const)("gets from the plain address to an assistant that answers, in %s", async (locale) => {
     const w = wordsIn(locale.slice(0, 2) as "fi" | "en");

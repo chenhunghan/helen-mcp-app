@@ -29,7 +29,8 @@ Finnish: change both.
   `test/emulator` is invented.
 - Helen is asked only as a direct result of what a person asked: no background
   work, no keep-alive, no schedule, no alarms. One request at a time, with
-  pauses.
+  pauses. Only where a browser goes on by itself (a redirect, the sign-in's
+  pages after the password) is there none.
 - If Helen refuses, limits, shows a captcha or an unknown step: stop and say so.
   Never look for a way around it, and never make the `User-Agent` look like a
   browser.
@@ -59,6 +60,10 @@ Finnish: change both.
   server writes nothing to stdout or stderr: stdout belongs to MCP.
 - Pages: one question per screen, few words, WCAG 2.2 AA. All text is in
   `src/words.ts`, in every language. A new page goes through `seePage`.
+- A pressed button says that its answer is on its way (`BUSY_SCRIPT` in
+  `src/html.ts`, on every page with a form). One that asks Helen has words of
+  its own: `takesLong`. The script is the same in every language, allowed by a
+  hash beside it, and every form must work without it.
 - A person needs only the server's plain address. `/` leads to the PIN and the
   login while there's no login that Helen takes, and then to adding the server
   to an assistant. Nobody types a path, on a page or in the READMEs.
