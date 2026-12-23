@@ -176,6 +176,19 @@ describe("a button like any other", () => {
     await page.close();
   });
 
+  it.each([["never by itself in a browser that tells when it's stopped", false], ["after 30 seconds in one that doesn't", true]])("comes back %s", async (_, older) => {
+    const page = await browser.newPage();
+    if (older) await page.addInitScript({ content: `Object.defineProperty(window, "navigation", { value: undefined })` });
+    await stopped(page, `${origin}/en`);
+    await sent(page, "button.go");
+    await page.clock.runFor(29_999);
+    expect(await page.locator("button.go[aria-disabled]").count()).toBe(1);
+    await page.clock.runFor(1);
+    if (older) await normal(page);
+    else expect(await page.locator("button.go[aria-disabled]").count()).toBe(1);
+    await page.close();
+  });
+
   it("comes back when the browser shows the page again as it was left", async () => {
     // Only the whole Chromium keeps pages, and Playwright turns that off
     const whole = await chromium.launch({ ...OFFLINE, channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });

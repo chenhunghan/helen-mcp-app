@@ -96,10 +96,12 @@ export async function copyScript(): Promise<{ source: string; sha256: string }> 
 const BUSY_SCRIPT = `
 (() => {
   const statuses = new Map();
-  let sent, late;
+  const { navigation } = window;
+  let sent, late, stuck;
   const element = (name, className) => Object.assign(document.createElement(name), { className });
   const restore = () => {
     clearTimeout(late);
+    clearTimeout(stuck);
     if (!sent) return;
     const { button, was, status } = sent;
     sent = undefined;
@@ -129,13 +131,15 @@ const BUSY_SCRIPT = `
       status.className = "still";
       status.textContent = still;
     }, 8000);
+    // An older browser doesn't tell when the person stops the page
+    if (!navigation) stuck = setTimeout(restore, 30000);
   });
   addEventListener("pageshow", restore);
-  window.navigation?.addEventListener("navigateerror", restore);
+  navigation?.addEventListener("navigateerror", restore);
 })();
 `;
 /** Of BUSY_SCRIPT, for `page`, which can't wait for it to be counted. After a change, test/html.test.ts says the new one. */
-const BUSY_SHA256 = "YOlO7OXpa5IPKUWgvnjMoXAi8QvU5/zCRL2flV31jf8=";
+const BUSY_SHA256 = "/EsH5VOk4QmdnBYJX5eIK+GUVkHqMkdnUzaj6vgrAKg=";
 
 /** For a `<button`: what it says while its answer is on its way, and beside it if that takes more than 8 seconds. */
 export const takesLong = (busy: string, still: string): string => ` data-busy="${escapeHtml(busy)}" data-still="${escapeHtml(still)}"`;
