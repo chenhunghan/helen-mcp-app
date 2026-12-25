@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.3.0...helen-mcp-app-v0.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep pages working when the first visitor leaves early ([#9](https://github.com/chenhunghan/helen-mcp-app/issues/9)) ([c4962f3](https://github.com/chenhunghan/helen-mcp-app/commit/c4962f35619225210489165c77c9d2e20072c60e))
+
 ## [0.3.0](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.2.1...helen-mcp-app-v0.3.0) (2026-12-25)
 
 
