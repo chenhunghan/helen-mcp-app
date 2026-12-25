@@ -74,7 +74,8 @@ details.quiet p { margin: 0 0 10px; font-size: 1rem; } details.quiet p { text-al
  * own), it selects the text to copy by hand, and the next press goes on.
  */
 const COPY_SCRIPT = `document.querySelectorAll("a[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");b.addEventListener("click",function(e){if(b.dataset.byHand)return;e.preventDefault();new Promise(function(done){done(navigator.clipboard.writeText(b.dataset.copy))}).then(function(){b.textContent=b.dataset.copied;setTimeout(function(){location.href=b.href},500)},function(){b.dataset.byHand="1";b.textContent=b.dataset.copiedByHand;getSelection().selectAllChildren(document.querySelector(".say"))})})})`;
-let copyHash: Promise<string> | undefined;
+// The value, not a promise of it, which never settles once its request has ended
+let copyHash: string | undefined;
 
 /** The main button that copies `text`, then goes on to `href`. Needs copyScript(). */
 export const copyLink = (w: Words, text: string, href: string): string =>
@@ -82,7 +83,7 @@ export const copyLink = (w: Words, text: string, href: string): string =>
 
 /** The `script` option for pages with a copy link. */
 export async function copyScript(): Promise<{ source: string; sha256: string }> {
-  return { source: COPY_SCRIPT, sha256: await (copyHash ??= sha256Base64(COPY_SCRIPT)) };
+  return { source: COPY_SCRIPT, sha256: (copyHash ??= await sha256Base64(COPY_SCRIPT)) };
 }
 
 /**
