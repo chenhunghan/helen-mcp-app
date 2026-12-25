@@ -42,7 +42,10 @@ Finnish: change both.
   Every call that may ask Helen goes through `visit()` there. It's where the
   customers are, not a way around a refusal: that still stops everything for an
   hour. A login or a renewal that was on its way when the handler ended is never
-  sent again.
+  sent again; what's only read is, once. An assistant or a browser that hangs up
+  doesn't end the handler before the answer is there (`waitUntil`).
+- A no is one as soon as it begins, also when its page breaks off or is lost with
+  the handler (`refuses` in `src/helen/send.ts`). Only a 403's page can soften it.
 - **A password is sent once.** A `Session` sends it once in its life, only to
   `https://login.helen.fi`. The desk uses the kept one only when the renewal has
   ended or was refused. If Helen refuses it, or wants something more after it,

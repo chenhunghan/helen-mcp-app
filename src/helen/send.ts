@@ -19,6 +19,9 @@ export interface Reply {
 
 export type Send = (exchange: Exchange) => Promise<Reply>;
 
+/** It's a no as soon as it begins, also when the rest is lost: what the rest says can only soften it. */
+export const refuses = ({ status, headers }: Pick<Reply, "status" | "headers">): boolean => status === 403 || status === 429 || headers.get("cf-mitigated") !== null;
+
 /** Many times the longest answer known. A longer one is no answer: a part of it must never pass for the whole. */
 export const MOST_BYTES = 8 * 1024 * 1024;
 

@@ -46,7 +46,11 @@ it. They and the answers pass through memory there, and aren't kept.
   twice.
 - **Sign-ins are counted before they're made,** 4 an hour and 8 a day, those from
   the page included. Only one runs at a time.
-- **A refusal, a limit or a captcha** stops every request for an hour.
+- **A refusal, a limit or a captcha** stops every request for an hour, also when
+  the page that came with it was lost on the way.
+- **Hanging up doesn't make it ask twice.** Only when Cloudflare itself ends the
+  part that sends, a request that reads is sent once more. A password, a sign-in's
+  step or a renewal never is.
 - **It only reads.** The only things it sends are the sign-in and its renewal.
   There's no tool that changes anything, and nothing with a password in it.
 - **Text from Helen goes to the assistant:** names of products and prices, and
