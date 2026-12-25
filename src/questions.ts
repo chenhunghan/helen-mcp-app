@@ -280,7 +280,7 @@ interface Month {
   average: number | null;
 }
 
-async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, now }: Sources, today: string): Promise<string> {
+async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }: Sources, today: string): Promise<string> {
   const span = spanOf({ ...q, ...(q.from !== undefined && { from: `${q.from}-01` }), ...(q.to !== undefined && { to: lastDayOf(q.to) }) }, today, "this_month");
   const thisMonth = firstOfMonth(today);
   const until = span.until > thisMonth ? firstOfMonth(thisMonth, 1) : span.until;
@@ -292,17 +292,19 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, n
   // One month says little by itself
   const from = until === firstOfMonth(span.from, 1) ? firstOfMonth(span.from, -1) : span.from;
   const costs = (await helen.costs(home, "month", { from, until }).catch(noneThen)).rows;
-  const use = costs.length ? (await helen.use(home, "month", { from, until })).rows : [];
+  const sold = (day: string) => home.contracts.some((c) => c.domain === "electricity" && runs(c, day));
+  // By the day, to know which days those costs are for
+  const read = costs.length ? (await days(helen, home, { from, until: until < today ? until : today })).filter((p) => p.kWh !== null) : [];
   const months = costs.flatMap((row): Month[] => {
     const energy = row.values["electricity_energy_cost_vat"] ?? null;
     if (energy === null) return [];
-    const used = use.find((u) => u.from === row.from);
+    const month = dayOf(row.from);
     return [
       {
-        month: dayOf(row.from),
+        month,
         energy,
         fees: row.values["electricity_energy_fixed_cost_vat"] ?? 0,
-        kWh: (used && usedIn(used)) ?? 0,
+        kWh: total(read.filter((p) => firstOfMonth(p.from) === month).map((p) => p.kWh ?? 0)),
         exchange: row.values["purchased_electricity_spot_prices_vat"] ?? null,
         average: row.values["electricity_spot_prices_vat"] ?? null,
       },
@@ -316,10 +318,32 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, n
   ];
   const asked = months.filter((m) => m.month >= span.from);
   if (asked.length > 1) lines.push(`Together ${euros(total(asked.map((m) => m.energy + m.fees)))} for ${kWh(total(asked.map((m) => m.kWh)))}.`);
+  const known = new Set(read.map((p) => p.from));
+  const unread = stretches({ from, until: until < thisMonth ? until : thisMonth }, (day) => sold(day) && !known.has(day) && months.some((m) => m.month === firstOfMonth(day)));
+  if (unread.length) lines.push(`Not complete: no reading for ${datesText(unread)}, so the real cost is probably higher.`);
   lines.push(...againstExchange(asked, home, today));
-  if (asked.at(-1)?.month === thisMonth) lines.push(await wholeMonth(helen, home, asked.at(-1), today, now));
+  if (asked.at(-1)?.month === thisMonth) lines.push(wholeMonth(home, asked.at(-1), sumOf(read.filter((p) => p.from >= thisMonth)), today));
   lines.push("This is Helen's own calculation from your use, not the bill. Grid transfer (the grid company's fees and the electricity tax) is not included.", ...partly);
   return lines.join("\n");
+}
+
+/** The days of a time that `fit`, as the stretches that they make */
+function stretches({ from, until }: Period, fit: (day: string) => boolean): Period[] {
+  const list: Period[] = [];
+  for (let day = from; day < until; day = addDays(day, 1)) {
+    if (!fit(day)) continue;
+    const last = list.at(-1);
+    if (last?.until === day) last.until = addDays(day, 1);
+    else list.push({ from: day, until: addDays(day, 1) });
+  }
+  return list;
+}
+
+/** "27-28 Feb 2026", or how many days when they're scattered */
+function datesText(list: readonly Period[]): string {
+  const [first, last] = [list[0], list.at(-1)];
+  if (!first || !last || list.length <= 3) return list.map(periodText).join(", ");
+  return `${total(list.map(daysIn))} days between ${dayText(first.from)} and ${dayText(addDays(last.until, -1))}`;
 }
 
 function lastDayOf(month: string): string {
@@ -356,15 +380,14 @@ function againstExchange(months: readonly Month[], home: Home, today: string): s
   return lines;
 }
 
-/** What this month comes to if it goes on as it began */
-async function wholeMonth(helen: Sources["helen"], home: Home, month: Month | undefined, today: string, now: number): Promise<string> {
+/** What this month comes to if it goes on as it began. `read`: its days with a reading. */
+function wholeMonth(home: Home, month: Month | undefined, read: Sum | null, today: string): string {
   const thisMonth = firstOfMonth(today);
   const next = firstOfMonth(thisMonth, 1);
-  const read = today === thisMonth ? null : sumOf(await days(helen, home, { from: thisMonth, until: today }));
   if (!month || !read) return "It's too early to estimate this month.";
   const all = daysIn({ from: thisMonth, until: next });
   const energy = (month.energy / read.days) * all;
-  const running = home.contracts.filter((c) => c.domain === "electricity" && runs(c, dayOf(now)));
+  const running = home.contracts.filter((c) => c.domain === "electricity" && runs(c, today));
   const fees = total(running.flatMap((c) => c.products.flatMap((p) => p.prices)).filter((p) => p.monthly && p.unit === "€/month").map((p) => p.price));
   const changes = running.some(isExchange) ? " Exchange prices change a lot, so it can go either way." : "";
   return `Estimate for all of ${monthText(thisMonth)}: about €${Math.round(energy + fees)}, if the other days are like the ${read.days} that were read (to ${weekdayText(addDays(read.until, -1))}).${changes}`;

@@ -298,7 +298,30 @@ describe("costs", () => {
     expect(text).toContain("In Mar 2026 the energy cost €1.03 more than at exchange prices without a margin (0.39 c/kWh). In an exchange-price contract, that's its margin.");
     expect(text).toContain("not the bill");
     expect(text).toContain("electricity tax) is not included");
-    expect(office.paths).toEqual(["GET api.oma.helen.fi/v28/contract/list", ...["electricity-costs", "electricity", "electricity"].map((what) => `GET api.oma.helen.fi/v28/chart-data/${METER}/${what}`)]);
+    expect(office.paths).toEqual(["GET api.oma.helen.fi/v28/contract/list", ...["electricity-costs", "electricity"].map((what) => `GET api.oma.helen.fi/v28/chart-data/${METER}/${what}`)]);
+  });
+
+  test("a month whose last days aren't read yet isn't given as a whole one", async () => {
+    const cost = (question: Omit<Extract<Question, { ask: "cost" }>, "ask">, now: string, delay = 1) => say({ ask: "cost", ...question }, (helen) => void ((helen.clock = Date.parse(now)), (helen.delay = delay)));
+    const missing = (days: string) => `Not complete: no reading for ${days}, so the real cost is probably higher.`;
+    // 1 March and 1 January, at 00:30 and 23:30 in Finland
+    for (const now of ["2026-02-28T22:30:00Z", "2026-03-01T21:30:00Z"]) {
+      for (const period of ["last_month", "last_12_months", "this_month"] as const) expect(await cost({ period }, now, 3), `${period} ${now}`).toContain(missing("27-28 Feb 2026"));
+      expect(await cost({ period: "last_month" }, now)).not.toContain("Not complete");
+    }
+    for (const now of ["2025-12-31T22:30:00Z", "2026-01-01T21:30:00Z"]) {
+      expect(await cost({ period: "last_year" }, now, 2)).toContain(missing("Wed 31 Dec 2025"));
+      expect(await cost({ period: "last_year" }, now)).not.toContain("Not complete");
+    }
+    // Later on, days that never got a reading
+    const gaps = await say({ ask: "cost", from: "2025-12", to: "2026-01" }, (helen) => void (helen.unread = ["2025-12-12", "2025-12-13", "2026-01-31"]));
+    expect(gaps).toContain(missing("12-13 Dec 2025, Sat 31 Jan 2026"));
+    expect(gaps).toContain(`(${rounded(kWh("2025-12-01", "2025-12-31") - kWh("2025-12-12", "2025-12-13"))} at `);
+    const many = await say({ ask: "cost", period: "last_year" }, (helen) => void (helen.unread = ["2025-02-02", "2025-04-02", "2025-06-02", "2025-08-02"]));
+    expect(many).toContain(missing("4 days between 2 Feb 2025 and 2 Aug 2025"));
+    // Days before a contract aren't missing
+    const moved = await say({ ask: "cost", from: "2025-12", to: "2026-02" }, (helen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2025-12-10", prices: [["Energia", 10, "snt/kWh"]] })]));
+    expect(moved).not.toContain("Not complete");
   });
 
   test("a year, with its sum, and against the exchange's prices", async () => {
