@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.3.1...helen-mcp-app-v0.4.0) (2026-12-25)
+
+
+### Features
+
+* ask Helen from Finland ([#11](https://github.com/chenhunghan/helen-mcp-app/issues/11)) ([e47ab79](https://github.com/chenhunghan/helen-mcp-app/commit/e47ab79fe68fd762c94c6d1ac57ef534a667c566))
+
 ## [0.3.1](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.3.0...helen-mcp-app-v0.3.1) (2026-12-25)
 
 
