@@ -84,6 +84,25 @@ describe("use", () => {
     }
   });
 
+  test("each hour's average is of the times it was there: 03 comes twice in October, and never on one day in March", async () => {
+    const each = (text: string) => new Map([...text.split("in the hour from: ")[1]!.matchAll(/(\d\d) (\d+\.\d\d|-)/g)].map((m) => [Number(m[1]), m[2]!]));
+    for (const [from, to, now] of [["2025-10-26", "2025-10-26", "2025-10-28T10:00:00Z"], ["2025-10-20", "2025-10-26", "2025-10-28T10:00:00Z"], ["2026-03-29", "2026-03-29", "2026-03-31T10:00:00Z"], ["2026-03-23", "2026-03-29", "2026-03-31T10:00:00Z"]] as const) {
+      const text = await say({ ask: "use", from, to, by: "hour" }, (helen) => void (helen.clock = Date.parse(now)));
+      const hours = Array.from({ length: 24 }, (_, hour) => between(from, to).filter((q) => q.hour === hour));
+      expect([...each(text)], from).toEqual(hours.map((own, hour) => [hour, own.length ? (used(own) / (own.length / 4)).toFixed(2) : "-"]));
+    }
+  });
+
+  test("an hour that wasn't read doesn't lower that hour's average", async () => {
+    const office = await Office.open();
+    // Sunday's meter was read only until noon
+    office.rewrite("resolution=hour", (row) => void (Date.parse(row.start) >= Date.parse("2026-03-15T10:00:00Z") && (row["electricity"] = null)));
+    const text = await office.say({ ask: "use", from: "2026-03-14", to: "2026-03-15", by: "hour" });
+    const saturday = (hour: number) => used(quartersOf("2026-03-14").filter((q) => q.hour === hour)).toFixed(2);
+    expect(text).toContain(`18 ${saturday(18)}, 19 ${saturday(19)}, 20 ${saturday(20)}, `);
+    expect(text).toMatch(/Most in the hours that begin at (17|18|19|20), (17|18|19|20), (17|18|19|20)\./);
+  });
+
   test("days without a reading are said, never counted as nothing used", async () => {
     const text = await say({ ask: "use", period: "last_7_days", by: "day" }, (helen) => {
       helen.unread = ["2026-03-12"];
@@ -111,18 +130,91 @@ describe("use", () => {
     expect(await say({ ask: "use", from: "2026-03-17" })).toMatch(/^unclear: That time hasn't been yet/);
   });
 
-  test("many years by whole months, with only the days there were", async () => {
+  test("many years, with only the days there were", async () => {
     const office = await Office.open();
     const years = await office.say({ ask: "use", from: "2023-01-01", by: "year" });
-    expect(office.helen.requests.at(-1)!.url.searchParams.get("resolution")).toBe("month");
-    expect(years).toContain(`1 Jan 2023 - 16 Mar 2026: ${rounded(kWh("2023-05-16", "2026-03-16"))}, ${(kWh("2023-05-16", "2026-03-16") / 1036).toFixed(1)} a day`);
+    const all = kWh("2023-05-16", "2026-03-16");
+    expect(years).toContain(`1 Jan 2023 - 16 Mar 2026: ${rounded(all)}, ${(all / 1036).toFixed(1)} a day`);
     expect(years).toContain("There are no readings before 16 May 2023.");
     expect(years).toContain(`2023: ${rounded(kWh("2023-05-16", "2023-12-31"))}, 11.0 a day`);
     expect(years).toMatch(/2026: .* \(75 days\)$/);
-    expect(years).toContain("The newest month may not be complete yet.");
-    expect(await office.say({ ask: "use", from: "2023-01-01", by: "day" })).toMatch(/^unclear: That's too long to ask for by the day/);
-    expect(await office.say({ ask: "use", from: "2023-01-15", by: "month" })).toMatch(/^unclear: That's too long/);
-    expect(await office.say({ ask: "use", period: "last_12_months", by: "day" })).toMatch(/^unclear: That would be 365 lines/);
+    expect(years).not.toContain("Not complete");
+    // A day of another year is said with its year
+    expect(await office.say({ ask: "use", from: "2023-01-01" })).toMatch(/Most in a day: \w{3} \d+ \w{3} 202[345], .*\. Least: \w{3} \d+ \w{3} 202[345], /);
+    // Any first and last day will do
+    expect(await office.say({ ask: "use", from: "2023-06-15", by: "month" })).toContain(`Jun 2023: ${rounded(kWh("2023-06-15", "2023-06-30"))}`);
+    expect(await office.say({ ask: "use", from: "2023-06-15", by: "weekday" })).toMatch(/Average kWh by the day of the week: Mon /);
+  });
+
+  test("years ago are asked for by the day too, in few requests, and at most ten years", async () => {
+    const office = await Office.open((helen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "Kauan", starts: "2014-01-01", prices: [["Energia", 8, "snt/kWh"]] })]));
+    const asked = async (question: Question) => {
+      office.helen.requests = [];
+      const text = await office.say(question);
+      const times = office.helen.requests.filter((r) => r.url.pathname.endsWith("/electricity")).map(({ url }) => {
+        expect(url.searchParams.get("resolution")).toBe("day");
+        return ["start", "stop"].map((name) => dayOf(Date.parse(url.searchParams.get(name)!)));
+      });
+      return { text, times };
+    };
+    const ten = await asked({ ask: "use", from: "2016-03-17", by: "year" });
+    expect(ten.text).toContain(`17 Mar 2016 - 16 Mar 2026: ${rounded(kWh("2016-03-17", "2026-03-16"))}`);
+    expect(ten.times).toHaveLength(3);
+    // No day is left out or asked for twice, also when it's compared
+    const nine = await asked({ ask: "use", from: "2017-03-17", compare: "year_before" });
+    expect(nine.text).toContain(`Compared with 17 Mar 2016 - 16 Mar 2025: ${rounded(kWh("2016-03-17", "2025-03-16"))}`);
+    for (const { times } of [ten, nine]) {
+      expect(times[0]![0]).toBe("2016-03-17");
+      expect(times.at(-1)![1]).toBe(TODAY);
+      times.forEach(([from, until], i) => {
+        expect((Date.parse(until!) - Date.parse(from!)) / 86_400_000).toBeLessThanOrEqual(1400);
+        if (i) expect(from).toBe(times[i - 1]![1]);
+      });
+    }
+    for (const question of [{ ask: "use", from: "2015-01-01" }, { ask: "use", from: "2016-03-17", compare: "year_before" }, { ask: "use", from: "2020-01-01", compare: "before" }] as const) {
+      expect(await asked(question)).toEqual({ text: expect.stringMatching(/^unclear: Ask for at most ten years at a time/), times: [] });
+    }
+    // Nor is Helen asked for what would be too many lines
+    expect(await asked({ ask: "use", from: "2017-01-01", by: "week" })).toEqual({ text: expect.stringMatching(/^unclear: That would be 482 lines/), times: [] });
+    expect(await asked({ ask: "use", period: "last_12_months", by: "day" })).toEqual({ text: expect.stringMatching(/^unclear: That would be 365 lines/), times: [] });
+  });
+
+  test("over years too, days without a reading are said, and don't lower the average", async () => {
+    const july = Array.from({ length: 20 }, (_, i) => addDays("2025-07-05", i));
+    const office = await Office.open((helen) => {
+      helen.clock = Date.parse("2026-03-02T10:00:00Z");
+      helen.delay = 4;
+      helen.unread = july;
+    });
+    const text = await office.say({ ask: "use", from: "2023-12-01", to: "2026-02-28", by: "month" });
+    expect(text).toContain("Not complete: the newest reading is from Thu 26 Feb.");
+    expect(text).toContain("20 days in between have no reading and aren't counted");
+    const read = kWh("2025-07-01", "2025-07-31") - kWh("2025-07-05", "2025-07-24");
+    expect(text).toMatch(new RegExp(`Jul 2025: ${rounded(read)}, ${(read / 11).toFixed(1)} a day, .* \\(11 days\\)`));
+  });
+
+  test("years compared with the same days a year earlier, or with as many days before them", async () => {
+    const office = await Office.open();
+    // Until 16 March, not until the month's end
+    const earlier = kWh("2023-05-16", "2025-03-16");
+    const text = await office.say({ ask: "use", from: "2024-01-01", compare: "year_before" });
+    expect(text).toContain(`Compared with 1 Jan 2023 - 16 Mar 2025: ${rounded(earlier)}, ${(earlier / 671).toFixed(1)} a day`);
+    expect(text).toContain(`Now it's ${Math.round((kWh("2024-01-01", "2026-03-16") / 806 / (earlier / 671) - 1) * 100)}% more a day.`);
+    expect(await office.say({ ask: "use", from: "2023-10-01", compare: "before" })).toContain(`Compared with 16 Apr 2021 - 30 Sep 2023: ${rounded(kWh("2023-05-16", "2023-09-30"))}`);
+  });
+
+  test("what's compared is asked for once when the two times touch, and alone when they don't", async () => {
+    const office = await Office.open();
+    const reads = async (question: Question) => {
+      office.helen.requests = [];
+      await office.say(question);
+      return office.paths.filter((p) => p.endsWith("/electricity")).length;
+    };
+    expect(await reads({ ask: "use", period: "last_month", compare: "before" })).toBe(1);
+    expect(await reads({ ask: "use", period: "last_12_months", compare: "year_before" })).toBe(1);
+    // Eleven months that nobody asked about lie between these
+    expect(await reads({ ask: "use", period: "last_month", compare: "year_before" })).toBe(2);
+    expect(await reads({ ask: "use", period: "this_month", compare: "before" })).toBe(2);
   });
 });
 
@@ -144,11 +236,69 @@ describe("homes", () => {
     expect(await both.say({ ask: "contract" })).toMatch(/Olematontie 3 A 7:\n[^]*Rantapolku 9:\nElectricity: "Mökkisähkö"/);
   });
 
+  test("the one whose street was given in full is meant, though another begins with the same", async () => {
+    const office = await Office.open((helen) => helen.contracts.push(cottage({ street: "Olematontie 3 A 70" })));
+    const listed = /in place: (.*)\.$/.exec(await office.say({ ask: "use" }))![1]!.split("; ");
+    expect(listed).toEqual(["Olematontie 3 A 7", "Olematontie 3 A 70"]);
+    for (const place of [...listed, " olematontie  3 a 7"]) expect((await office.say({ ask: "use", place })).toLowerCase()).toContain(`electricity use at ${place.trim().toLowerCase().replace("  ", " ")},`);
+    // A part that fits both is still asked about
+    expect(await office.say({ ask: "use", place: "Olematontie 3" })).toMatch(/^unclear: There are several homes/);
+  });
+
   test("where Helen has only the grid transfer, use is read by the grid's own meter, and there are no costs", async () => {
     const office = await Office.open((helen) => void (helen.contracts = helen.contracts.slice(2)));
     expect(await office.say({ ask: "use", period: "last_month" })).toContain(rounded(kWh("2026-02-01", "2026-02-28")));
     expect(office.helen.requests.at(-1)!.url.searchParams.get("channel")).toBe("osv");
     expect(await office.say({ ask: "cost" })).toMatch(/^unclear: Helen has only the grid transfer there, and another company sells the electricity/);
+  });
+
+  test("a list that Helen couldn't read as a whole is said in each answer, with the street that it's for", async () => {
+    const partly = "Helen couldn't read all of its own systems, so a home or a contract may be missing here.";
+    const all = [...new FakeHelen().contracts, cottage()];
+    const asked = async (left: typeof all, question: Question) => {
+      const office = await Office.open((helen) => void (helen.contracts = all));
+      office.helen.instead = (url) => (url.pathname.endsWith("/list") ? { status: 200, type: "application/json", body: JSON.stringify({ contracts: left, failed_sources: ["x"] }) } : undefined);
+      return office.say(question);
+    };
+    // The other home is missing, so nobody was asked which one
+    const only = [all[3]!];
+    for (const question of [{ ask: "use", period: "last_month" }, { ask: "use", period: "last_7_days", by: "hour" }, { ask: "use", from: "2020-01-01", to: "2020-12-31" }, { ask: "cost" }] as const) {
+      const text = await asked(only, question);
+      expect(text).toContain(" at Rantapolku 9");
+      expect(text.endsWith(partly), text).toBe(true);
+    }
+    expect((await asked(only, { ask: "prices" })).endsWith(partly)).toBe(true);
+    // The contract for electricity is missing: nobody knows who sells it then
+    expect(await asked([all[2]!], { ask: "cost" })).toBe(`unclear: Helen's list has only the grid transfer at Olematontie 3 A 7. ${partly}`);
+    expect(await asked([], { ask: "use" })).toBe(`unclear: Helen's list has no contract for electricity in this account. ${partly}`);
+    expect(await asked(all, { ask: "cost" })).toBe(`unclear: There are several homes. Ask the user which one, and give it in place: Olematontie 3 A 7; Rantapolku 9. ${partly}`);
+    expect(await asked(only, { ask: "use", place: "Olematontie" })).toBe(`unclear: There's no such home. These are: Rantapolku 9. ${partly}`);
+  });
+
+  test("costs are told for the time when Helen sold the electricity, also after another company took over", async () => {
+    const ended = (day: string) => (helen: FakeHelen) => void (helen.contracts = [contract({ id: 1, code: "P", name: "Perussähkö", starts: "2023-05-16", ends: day, prices: [["Perusmaksu", 4.95, "€/kk"], ["Energia", 9.11, "snt/kWh"]] }), helen.contracts[2]!]);
+    const cost = (question: Omit<Extract<Question, { ask: "cost" }>, "ask">, day = "2025-07-01") => say({ ask: "cost", ...question }, ended(day));
+    const half = await cost({ from: "2025-01", to: "2025-06" });
+    expect(half).toMatch(new RegExp(`\\nTogether €[\\d.]+ for ${rounded(kWh("2025-01-01", "2025-06-30"))}\\.\\n`));
+    // What another company sold is in no line and in no sum
+    const year = await cost({ period: "last_year" });
+    expect(year.match(/^\w{3} 2025: €/gm)).toHaveLength(6);
+    expect(/Together .*/.exec(year)![0]).toBe(/Together .*/.exec(half)![0]);
+    // Not even when it began in the middle of a month
+    const middle = await cost({ from: "2025-05", to: "2025-06" }, "2025-06-15");
+    expect(middle).toMatch(new RegExp(`\\nJun 2025: .*\\(${rounded(kWh("2025-06-01", "2025-06-14"))} at 9\\.11 c\\)`));
+    expect(middle).not.toContain("Not complete");
+    // It's asked for as Helen's own electricity
+    const office = await Office.open(ended("2025-07-01"));
+    await office.say({ ask: "cost", period: "last_year" });
+    expect(office.helen.requests.slice(1).map((r) => r.url.searchParams.get("channel"))).toEqual(["oh", "oh"]);
+    // Whatever Helen gives for the time after it isn't its own
+    office.rewrite("/electricity-costs?", (row) => void (Date.parse(row.start) >= startOf("2025-07-01") && (row["electricity_energy_cost_vat"] = 9)));
+    expect(await office.say({ ask: "cost", period: "last_year" })).toBe(year);
+    // Since then nobody here knows
+    for (const question of [{}, { period: "last_month" }, { from: "2025-07", to: "2025-12" }] as const) expect(await cost(question)).toMatch(/^unclear: Helen has only the grid transfer there, and another company sells the electricity/);
+    // This month too, if it was Helen's until the 5th
+    expect(await cost({}, "2026-03-06")).toMatch(new RegExp(`\\nMar 2026 so far: .*\\(${rounded(kWh("2026-03-01", "2026-03-05"))} at 9\\.11 c\\)`));
   });
 
   test("an account without any is said", async () => {
@@ -174,7 +324,206 @@ describe("costs", () => {
     expect(text).toContain("In Mar 2026 the energy cost €1.03 more than at exchange prices without a margin (0.39 c/kWh). In an exchange-price contract, that's its margin.");
     expect(text).toContain("not the bill");
     expect(text).toContain("electricity tax) is not included");
-    expect(office.paths).toEqual(["GET api.oma.helen.fi/v28/contract/list", ...["electricity-costs", "electricity", "electricity"].map((what) => `GET api.oma.helen.fi/v28/chart-data/${METER}/${what}`)]);
+    expect(office.paths).toEqual(["GET api.oma.helen.fi/v28/contract/list", ...["electricity-costs", "electricity"].map((what) => `GET api.oma.helen.fi/v28/chart-data/${METER}/${what}`)]);
+  });
+
+  test("a month that was asked for and has no reading yet is named, not only the one before it", async () => {
+    const cost = async (period: "this_month" | "this_year" | undefined, now: string, { delay = 1, zero = false } = {}) => {
+      const office = await Office.open((helen) => void ((helen.clock = Date.parse(now)), (helen.delay = delay)));
+      // Whether Helen gives nothing or 0 for days that nobody has read isn't known
+      if (zero) office.rewrite("/electricity-costs?", (row) => { for (const name of Object.keys(row)) row[name] ??= 0; });
+      return office.say({ ask: "cost", ...(period && { period }) });
+    };
+    const nothing = (month: string) => `${month}: nothing yet. A day can usually be read the next day, sometimes later.`;
+    // At 00:30 and 23:30 in Finland, on 1 January, 1 March and 1 April, and on 1 November, a week after the clocks changed
+    for (const [now, last, month] of [
+      ["2025-12-31T22:30:00Z", "Dec 2025", "Jan 2026"],
+      ["2026-01-01T21:30:00Z", "Dec 2025", "Jan 2026"],
+      ["2026-02-28T22:30:00Z", "Feb 2026", "Mar 2026"],
+      ["2026-03-01T21:30:00Z", "Feb 2026", "Mar 2026"],
+      ["2026-03-31T21:30:00Z", "Mar 2026", "Apr 2026"],
+      ["2025-11-01T21:30:00Z", "Oct 2025", "Nov 2025"],
+    ] as const) {
+      for (const zero of [false, true]) {
+        const text = await cost(undefined, now, { zero });
+        expect(text, now).toMatch(new RegExp(`\\n${last}: €\\d[^]*\\n${nothing(month)}\\n`));
+        expect(text).not.toContain(`${month} so far`);
+        expect(text).not.toContain("stimate");
+      }
+    }
+    // The question is the same for the year on its first day, and until the first reading comes
+    expect(await cost("this_year", "2026-01-01T08:00:00Z")).toContain(nothing("Jan 2026"));
+    expect(await cost("this_month", "2026-03-02T21:30:00Z", { delay: 2 })).toContain(nothing("Mar 2026"));
+    // The day after, there's something
+    const second = await cost("this_year", "2026-01-01T22:30:00Z");
+    expect(second).toMatch(/\nJan 2026 so far: €\d.*\n/);
+    expect(second).toContain("if the other days are like the 1 that were read (to Thu 1 Jan)");
+    expect(second).not.toContain("nothing yet");
+    // Nobody has been asked for this month here
+    expect(await say({ ask: "cost", period: "last_month" }, (helen) => void (helen.clock = Date.parse("2026-03-01T08:00:00Z")))).not.toContain("nothing yet");
+    // Moved in today: there's nothing at all to show
+    const today = await say({ ask: "cost" }, (helen) => {
+      helen.clock = Date.parse("2026-03-01T08:00:00Z");
+      helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2026-03-01", prices: [["Energia", 10, "snt/kWh"]] })];
+    });
+    expect(today).toBe(nothing("Mar 2026"));
+    // The contract's last day was the 1st, and it isn't read yet
+    const over = await say({ ask: "cost" }, (helen) => {
+      helen.clock = Date.parse("2026-03-02T08:00:00Z");
+      helen.delay = 2;
+      helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2025-03-01", ends: "2026-03-02", prices: [["Energia", 10, "snt/kWh"]] })];
+    });
+    expect(over).toContain(nothing("Mar 2026"));
+  });
+
+  test("what Helen gives no costs for is named, also when that's a part of a month", async () => {
+    const since = (day: string) => (helen: FakeHelen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: day, prices: [["Energia", 10, "snt/kWh"], ["Perusmaksu", 4.95, "€/kk"]] })]);
+    const text = await say({ ask: "cost", period: "last_12_months" }, since("2025-12-10"));
+    expect(text.match(/^\w{3} 20\d\d: €/gm)).toHaveLength(3);
+    expect(text).toContain("\nHelen has no costs for 1 Mar - 9 Dec 2025.\n");
+    // From one year to the next
+    expect(await say({ ask: "cost", from: "2025-11", to: "2026-02" }, since("2026-01-08"))).toContain("Helen has no costs for 1 Nov 2025 - 7 Jan 2026.");
+    expect(await say({ ask: "cost" }, since("2026-03-10"))).toContain("Helen has no costs for 1-9 Mar 2026.");
+    expect(await say({ ask: "cost", period: "last_12_months" })).not.toContain("no costs");
+    // On the first day without a contract
+    const over = await say({ ask: "cost" }, (helen) => {
+      helen.clock = Date.parse("2026-03-01T08:00:00Z");
+      helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2024-01-01", ends: "2026-03-01", prices: [["Energia", 10, "snt/kWh"]] })];
+    });
+    expect(over).toMatch(/\nFeb 2026: €.*\nHelen has no costs for Sun 1 Mar 2026\.\n/);
+  });
+
+  describe("a value that Helen leaves out", () => {
+    /** December to February, with this in January's row in place of what Helen gives */
+    const january = async (address: string, values: Record<string, number | null>, question: Question = { ask: "cost", from: "2025-12", to: "2026-02" }) => {
+      const office = await Office.open();
+      office.rewrite(address, (row) => void (dayOf(Date.parse(row.start)).startsWith("2026-01") && Object.assign(row, values)));
+      return office.say(question);
+    };
+    const COSTS = "/electricity-costs?";
+    const USE = `/${METER}/electricity?`;
+    const all = kWh("2025-12-01", "2026-02-28");
+    const without = all - kWh("2026-01-01", "2026-01-31");
+    const more = (text: string) => Number(/the energy cost €([\d.]+) more/.exec(text)![1]);
+
+    test("a whole month: it's named, and in no sum", async () => {
+      const text = await january(COSTS, { electricity_energy_cost_vat: null });
+      expect(text).not.toContain("Jan 2026:");
+      expect(text).toContain("Helen has no costs for Jan 2026.");
+      expect(text).toContain(` for ${rounded(without)}.`);
+      // Also when it's the only month that was asked for
+      expect(await january(COSTS, { electricity_energy_cost_vat: null }, { ask: "cost", from: "2026-01", to: "2026-01" })).toMatch(/\nDec 2025: €.*\nHelen has no costs for Jan 2026\.\n/);
+    });
+
+    test("the monthly fees", async () => {
+      const text = await january(COSTS, { electricity_energy_fixed_cost_vat: null });
+      expect(text).toMatch(/\nJan 2026: €78\.33 = energy €78\.33 \(557 kWh at 14\.06 c\), without monthly fees, which Helen doesn't give\. Exchange/);
+      expect(text).toContain(`Together €225.69 for ${rounded(all)}, without the fees that Helen doesn't give.`);
+    });
+
+    test("the use", async () => {
+      const text = await january(USE, { electricity: null });
+      expect(text).toContain("Jan 2026: €83.28 = energy €78.33 (Helen doesn't say for how much) + monthly fees €4.95.");
+      expect(text).toContain("Together €230.64.");
+      expect(text).toContain("Without Jan 2026, which can't be compared, the energy cost €3.97 more than at exchange prices");
+      expect(text).not.toContain("0.0 kWh");
+    });
+
+    test("the exchange's price", async () => {
+      const text = await january(COSTS, { purchased_electricity_spot_prices_vat: null });
+      expect(text).toContain(`Together €230.64 for ${rounded(all)}.`);
+      expect(text).toContain("Without Jan 2026, which can't be compared, the energy cost €3.97 more than at exchange prices");
+      expect(more(text)).toBeLessThan(more(await january(COSTS, {})));
+    });
+
+    test("isn't a 0 that Helen gives: an empty home that was read", async () => {
+      const office = await Office.open();
+      const inJanuary = (row: { start: string }) => dayOf(Date.parse(row.start)).startsWith("2026-01");
+      office.rewrite(USE, (row) => void (inJanuary(row) && (row["electricity"] = 0)));
+      office.rewrite(COSTS, (row) => void (inJanuary(row) && Object.assign(row, { electricity_energy_cost_vat: 0, electricity_energy_fixed_cost_vat: 0, purchased_electricity_spot_prices_vat: null })));
+      const text = await office.say({ ask: "cost", from: "2025-12", to: "2026-02" });
+      expect(text).toContain("\nJan 2026: €0.00 = energy €0.00 (0.0 kWh) + monthly fees €0.00.\n");
+      expect(text).toContain(` for ${rounded(without)}.`);
+      expect(text).toContain("In these months the energy cost");
+      expect(text).not.toMatch(/no costs|Not complete/);
+    });
+  });
+
+  describe("the estimate for a month in which a contract begins or ends", () => {
+    type Prices = Parameters<typeof contract>[0]["prices"];
+    const TEN: Prices = [["Perusmaksu", 6.2, "€/kk"], ["Energia", 10, "snt/kWh"]];
+    const ten = (starts: string, ends?: string, prices = TEN) => contract({ id: 1, code: "K", name: "Kiinteä", starts, ...(ends && { ends }), prices });
+    const estimate = async (contracts: ReturnType<typeof ten>[], now = "2026-03-17T10:20:00Z") => {
+      const text = await say({ ask: "cost" }, (helen) => void ((helen.contracts = contracts), (helen.clock = Date.parse(now))));
+      return text.split("\n").at(-2)!;
+    };
+    /** 10 c/kWh and 0.20 € a day, if the other days are like the ones that were read */
+    const about = (first: string, last: string, days: number) => `about €${Math.round((kWh(first, last) / 10 / ((Date.parse(last) - Date.parse(first)) / 86_400_000 + 1) + 0.2) * days)}, if`;
+
+    test("counts the days from its beginning", async () => {
+      expect(await estimate([ten("2026-03-10")])).toBe(`Estimate for 10-31 Mar 2026, when Helen sells the electricity: ${about("2026-03-10", "2026-03-16", 22)} the other days are like the 7 that were read (to Mon 16 Mar).`);
+    });
+
+    test("counts the days to its end", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-21")])).toBe(`Estimate for 1-20 Mar 2026, when Helen sells the electricity: ${about("2026-03-01", "2026-03-16", 20)} the other days are like the 16 that were read (to Mon 16 Mar).`);
+    });
+
+    test("isn't needed any more when it's over and all of its days were read", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-06")])).toBe("That's all for Mar 2026: Helen sold the electricity until Thu 5 Mar.");
+      expect(await estimate([ten("2024-01-01", "2026-03-17")])).toBe("That's all for Mar 2026: Helen sold the electricity until Mon 16 Mar.");
+    });
+
+    test("is for all of the month when one contract follows another, each with its own fee", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-11"), ten("2026-03-11", undefined, [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]])])).toContain(`Estimate for all of Mar 2026: about €${Math.round((kWh("2026-03-01", "2026-03-16") / 160) * 31 + 2)}, if`);
+    });
+
+    test("goes on when Helen's list names the contract that follows", async () => {
+      const ends = ten("2025-03-21", "2026-03-21");
+      ends.attributes.contract_renewal = { contract_id: 2, name: "Uusi", start_date: "2026-03-21T00:00:00", end_date: null, old_contract_end_date: "2026-03-21T00:00:00" };
+      expect(await estimate([ends])).toContain(`Estimate for all of Mar 2026: ${about("2026-03-01", "2026-03-16", 31)}`);
+      // Also from the day it begins, for as long as it isn't in the list itself
+      expect(await estimate([ends], "2026-03-24T10:20:00Z")).toMatch(/^Estimate for all of Mar 2026: .*the 23 that were read/);
+      // And once it is, and has ended
+      const next = ten("2026-03-21", "2026-03-26", [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]]);
+      expect(await estimate([ends, next])).toMatch(/^Estimate for 1-25 Mar 2026, when/);
+    });
+
+    test("says it when the fee isn't known", async () => {
+      expect(await estimate([ten("2024-01-01", undefined, [["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+ without monthly fees, if/);
+      expect(await estimate([ten("2024-01-01", undefined, [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+, if/);
+      // Also when only one of two contracts has none
+      const two = await estimate([ten("2024-01-01", "2026-03-11"), ten("2026-03-11", undefined, [["Energia", 10, "snt/kWh"]])]);
+      expect(two).toMatch(/^Estimate for all of Mar 2026: about €\d+ without one contract's monthly fees, if/);
+    });
+
+    test("is right on the days around the change to summer time, and late in the evening", async () => {
+      for (const [now, last, days] of [["2026-03-28T22:30:00Z", "Sat 28 Mar", 28], ["2026-03-29T20:30:00Z", "Sat 28 Mar", 28], ["2026-03-29T21:30:00Z", "Sun 29 Mar", 29], ["2026-03-31T20:30:00Z", "Mon 30 Mar", 30]] as const) {
+        expect(await estimate([ten("2024-01-01")], now)).toBe(`Estimate for all of Mar 2026: ${about("2026-03-01", `2026-03-${days}`, 31)} the other days are like the ${days} that were read (to ${last}).`);
+      }
+    });
+  });
+
+  test("a month whose last days aren't read yet isn't given as a whole one", async () => {
+    const cost = (question: Omit<Extract<Question, { ask: "cost" }>, "ask">, now: string, delay = 1) => say({ ask: "cost", ...question }, (helen) => void ((helen.clock = Date.parse(now)), (helen.delay = delay)));
+    const missing = (days: string) => `Not complete: no reading for ${days}, so the real cost is probably higher.`;
+    // 1 March and 1 January, at 00:30 and 23:30 in Finland
+    for (const now of ["2026-02-28T22:30:00Z", "2026-03-01T21:30:00Z"]) {
+      for (const period of ["last_month", "last_12_months", "this_month"] as const) expect(await cost({ period }, now, 3), `${period} ${now}`).toContain(missing("27-28 Feb 2026"));
+      expect(await cost({ period: "last_month" }, now)).not.toContain("Not complete");
+    }
+    for (const now of ["2025-12-31T22:30:00Z", "2026-01-01T21:30:00Z"]) {
+      expect(await cost({ period: "last_year" }, now, 2)).toContain(missing("Wed 31 Dec 2025"));
+      expect(await cost({ period: "last_year" }, now)).not.toContain("Not complete");
+    }
+    // Later on, days that never got a reading
+    const gaps = await say({ ask: "cost", from: "2025-12", to: "2026-01" }, (helen) => void (helen.unread = ["2025-12-12", "2025-12-13", "2026-01-31"]));
+    expect(gaps).toContain(missing("12-13 Dec 2025, Sat 31 Jan 2026"));
+    expect(gaps).toContain(`(${rounded(kWh("2025-12-01", "2025-12-31") - kWh("2025-12-12", "2025-12-13"))} at `);
+    const many = await say({ ask: "cost", period: "last_year" }, (helen) => void (helen.unread = ["2025-02-02", "2025-04-02", "2025-06-02", "2025-08-02"]));
+    expect(many).toContain(missing("4 days between 2 Feb 2025 and 2 Aug 2025"));
+    // Days before a contract aren't missing
+    const moved = await say({ ask: "cost", from: "2025-12", to: "2026-02" }, (helen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2025-12-10", prices: [["Energia", 10, "snt/kWh"]] })]));
+    expect(moved).not.toContain("Not complete");
   });
 
   test("a year, with its sum, and against the exchange's prices", async () => {

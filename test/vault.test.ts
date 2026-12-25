@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Sealer } from "../src/crypto.ts";
+import { encryptionKey, type Env } from "../src/env.ts";
 import { LIMITS, Vault, type SignInTransaction } from "../src/vault.ts";
 import { MemoryStorage } from "./support/desk.ts";
 
@@ -54,6 +55,37 @@ describe("this server's PIN", () => {
   });
 });
 
+describe("the encryption key", () => {
+  it("is asked for again after it couldn't be loaded, also by those who asked together", async () => {
+    let loads = 0;
+    const load = async () => {
+      if (++loads === 1) throw new Error("no answer");
+      return "ab".repeat(32);
+    };
+    vault = new Vault(storage, { pin: "1234", encryptionKey: load }, () => now);
+    const both = await Promise.allSettled([vault.checkPin("1234"), vault.putSignIn("t", tx())]);
+    expect(both.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await vault.checkPin("1234")).toEqual({ ok: true });
+    await vault.putSignIn("t", tx());
+    expect(await vault.getSignIn("t")).toEqual(tx());
+    // Once it's there, it's kept
+    expect(loads).toBe(2);
+  });
+
+  it("reaches the next request when the one that asked first is gone before it came", async () => {
+    let loads = 0;
+    // Cloudflare never settles what a request waited for once it has ended
+    const keyring = { generatedKey: () => (++loads === 1 ? new Promise<string>(() => {}) : Promise.resolve("ab".repeat(32))) };
+    const vaults = { jurisdiction: () => vaults, idFromName: (name: string) => name, get: () => keyring };
+    const env = { VAULT: vaults } as unknown as Env;
+    void encryptionKey(env);
+    expect(await encryptionKey(env)).toBe("ab".repeat(32));
+    // Once it's there, it's kept
+    await encryptionKey(env);
+    expect(loads).toBe(2);
+  });
+});
+
 describe("the login for Helen", () => {
   it("is kept sealed, and once for each sign-in", async () => {
     await vault.putSignIn("t", tx());
@@ -91,6 +123,93 @@ describe("the login for Helen", () => {
     expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
     now += 22 * HOUR;
     expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
+  });
+
+  it("is replaced from a link only with this server's PIN", async () => {
+    const link = async (more: Partial<SignInTransaction> = {}) => {
+      await vault.putSignIn("t", tx({ linkNonce: (await vault.issueLinkNonce())!.nonce, ...more }));
+      return "t";
+    };
+    const other = { ...PERSON, username: "other" };
+    expect(await vault.saveLoginFor(await link(), PERSON, SAVED)).toBe(true);
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(false);
+    // Nor when Helen has refused the one that's there: a link that's opened then asks for the PIN too
+    await vault.refuseLogin((await vault.visit())!.login.id, "wrong");
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(false);
+    expect(await vault.loginInfo()).toMatchObject({ username: PERSON.username, refused: "wrong" });
+    expect(await vault.saveLoginFor(await link({ pinGiven: true }), other, SAVED)).toBe(true);
+    // From Settings: that's behind the PIN itself
+    await save();
+    // One that can't be opened any more counts as none, as on the link's first page
+    storage.kept.set("login", "sealed.otherwise");
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(true);
+  });
+
+  it("is used at most 4 times in any hour and 8 in any day, however they're spread", async () => {
+    const id = await save();
+    const from = now;
+    const made: number[] = [];
+    // One early and the rest late: when the first hour or day is over, there isn't room for a whole new one
+    const minutes = [0, ...Array.from({ length: 4 }, () => 59), ...Array.from({ length: 4 }, () => 60), 118, 119, 120, 180, 1439, 1440, 1441, 1500, 1501];
+    for (const minute of minutes) {
+      now = from + minute * MINUTE;
+      const turn = await vault.beginLogin(id);
+      if (turn.ok) made.push(minute);
+      else {
+        // It says when there's room again
+        now += (turn as { retryAfterMs: number }).retryAfterMs - 1;
+        expect(await vault.beginLogin(id)).toEqual({ ok: false, retryAfterMs: 1 });
+      }
+    }
+    const most = (window: number) => Math.max(...made.map((t) => made.filter((x) => x >= t && x < t + window).length));
+    expect([most(60), most(24 * 60)]).toEqual([4, 8]);
+  });
+
+  it("gets back only the last turn, when Helen never answered", async () => {
+    const id = await save();
+    const from = now;
+    for (const minute of [0, 10, 20, 30]) {
+      now = from + minute * MINUTE;
+      expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
+    }
+    await vault.returnLogin();
+    expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
+    // The first is still the one that's over next
+    expect(await vault.beginLogin(id)).toEqual({ ok: false, retryAfterMs: 30 * MINUTE });
+    // Never fewer than none
+    vault = open();
+    storage.kept.delete("rate:login-hour");
+    storage.kept.delete("rate:login-day");
+    await vault.returnLogin();
+    expect((await Promise.all(Array.from({ length: 5 }, () => vault.beginLogin(id)))).filter((t) => t.ok)).toHaveLength(4);
+  });
+
+  it("counts what version 0.2.1 counted, as late as it can have been", async () => {
+    const id = await save();
+    const old = (count: number, began: number) => {
+      storage.kept.set("rate:login-hour", { count, exp: began + HOUR });
+      storage.kept.set("rate:login-day", { count, exp: began + 24 * HOUR });
+    };
+    // 3 of these 4 were a minute ago, for all we know
+    old(4, now - 59 * MINUTE);
+    expect(await vault.beginLogin(id)).toEqual({ ok: false, retryAfterMs: MINUTE });
+    now += MINUTE;
+    // Another limit's turn tidies up, and must leave them
+    await vault.rateLimit("links", 30, HOUR);
+    expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
+    expect(await vault.beginLogin(id)).toEqual({ ok: false, retryAfterMs: HOUR });
+    // Also when the first one after the update comes later
+    vault = open();
+    old(4, now - 100 * MINUTE);
+    await vault.rateLimit("links", 30, HOUR);
+    expect((await Promise.all([1, 2].map(() => vault.beginLogin(id)))).map((r) => r.ok)).toEqual([true, false]);
+    // One that was under way during the update can be given back too
+    old(4, now);
+    await vault.returnLogin();
+    expect((await Promise.all([1, 2].map(() => vault.beginLogin(id)))).map((r) => r.ok)).toEqual([true, false]);
+    // And they end
+    now += HOUR;
+    for (let i = 0; i < 4; i++) expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
   });
 
   it("is refused for good, and its password is gone then", async () => {

@@ -17,10 +17,13 @@ export type Problem =
 /** The message is always ours and never holds anything Helen wrote, so it can be shown to anyone. */
 export class HelenError extends Error {
   readonly problem: Problem;
+  readonly limited: boolean;
 
-  constructor(problem: Problem, message: string) {
+  /** `limited`: Helen only said that there were too many requests, which says nothing about the login */
+  constructor(problem: Problem, message: string, limited = false) {
     super(message);
     this.name = "HelenError";
     this.problem = problem;
+    this.limited = limited;
   }
 }

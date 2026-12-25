@@ -291,6 +291,31 @@ describe("a refusal", () => {
     expect(office.helen.passwords).toBe(2);
   });
 
+  test("too many requests, said to the password, isn't one of the password: it's tried once more, after the hour", async () => {
+    const office = await Office.open();
+    const limited = () => void (office.helen.instead = (url) => (isSubmit(url) ? html("", 429) : undefined));
+    const again = async () => {
+      expect(await problem(office)).toBe("stopped");
+      office.helen.clock += HOUR;
+      office.restart();
+    };
+    const submits = () => office.helen.requests.filter((r) => isSubmit(r.url)).length;
+    office.helen.endSessions();
+    limited();
+    await again();
+    office.helen.instead = () => undefined;
+    expect(await problem(office)).toBe("none");
+    // It worked since, so the next is a first one again. The one after that isn't
+    office.helen.endSessions();
+    limited();
+    await again();
+    expect(await problem(office)).toBe("step");
+    expect(submits()).toBe(4);
+    office.helen.clock += 2 * HOUR;
+    expect(await problem(office)).toBe("step");
+    expect(submits()).toBe(4);
+  });
+
   test("a sign-in page that isn't as we know it stops it too, before any password", async () => {
     const office = await Office.open();
     office.helen.endSessions();
@@ -300,6 +325,22 @@ describe("a refusal", () => {
     expect(office.helen.passwords).toBe(1);
     expect(await office.vault.loginInfo()).not.toHaveProperty("refused");
   });
+});
+
+test("the first request of a question waits too, when Helen has only just answered another", async () => {
+  const office = await Office.open();
+  const waits: number[] = [];
+  const { wait } = office.helen;
+  office.helen.wait = async (ms) => (waits.push(ms), wait(ms));
+  office.restart();
+  await problem(office);
+  const first = waits.length;
+  await problem(office);
+  // Its contracts are known by now, so it's one request
+  expect(waits.length).toBe(first + 1);
+  office.helen.clock += 60_000;
+  await problem(office);
+  expect(waits.length).toBe(first + 1);
 });
 
 test("60 questions an hour, more than anyone asks", async () => {

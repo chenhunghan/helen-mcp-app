@@ -16,7 +16,7 @@ Emme väitä, että Helen sallii tämän. Käytät ohjelmaa omalla vastuullasi.
 
 Ohjelma toimii näin:
 
-- **Se kysyy Heleniltä jotakin vain, kun sinä kysyt.** Taustalla ei tapahdu mitään, eikä se pidä kirjautumista yllä.
+- **Se ei tee mitään itsestään.** Se kysyy Heleniltä jotakin vain, kun avustajasi kysyy: kun sinä kysyt, ajastetussa tehtävässä, jonka olet itse ottanut käyttöön, tai kun avustaja katsoo oma-aloitteisesti. Se ei pidä kirjautumista yllä.
 - **Yksi pyyntö kerrallaan,** tauko ennen jokaista uutta asiaa, ja enintään 60 kysymystä tunnissa.
 - **Se kertoo, mikä se on:** jokaisessa pyynnössä on ohjelman nimi ja versio, mutta ei mitään sinusta.
 - **Jos Helen estää sen, rajoittaa sitä tai pyytää todistamaan, ettet ole robotti, se pysähtyy tunniksi** ja kertoo siitä. Se ei koskaan yritä kiertää estoa.
@@ -103,8 +103,8 @@ Täällä ei ole automaattisia päivityksiä. Kun haluat uuden version, suorita 
 ## Käyttäjätunnus ja salasana
 
 - Kirjoitat ne vain ohjelman omalle sivulle, et koskaan keskusteluun.
-- **Ne säilytetään salattuina** omalla palvelimellasi tai tietokoneellasi. Helen päättää kirjautumisen vuorokauden jälkeen. Ilman niitä joutuisit kirjautumaan uudelleen joka päivä, kun kysyt jotakin.
-- Ne lähetetään vain Helenille, ja vain kun kysyt jotakin ja edellinen kirjautuminen on päättynyt. Enintään 4 kertaa tunnissa ja 8 kertaa päivässä.
+- **Ne säilytetään salattuina** omalla palvelimellasi tai tietokoneellasi. Helen päättää kirjautumisen vuorokauden jälkeen. Ilman niitä joutuisit kirjautumaan uudelleen joka päivä, kun ohjelmaa käytetään.
+- Ne lähetetään vain Helenille, ja vain kun avustajasi kysyy jotakin ja edellinen kirjautuminen on päättynyt. Enintään 4 kertaa tunnissa ja 8 kertaa päivässä.
 - **Jos Helen ei hyväksy niitä, salasana poistetaan heti eikä sitä yritetä uudelleen,** jotta tilisi ei voi lukkiutua. Avustajasi antaa silloin linkin, jossa kirjoitat uudet.
 - **Kun haluat poistaa ne,** avaa **Asetukset**, sitten **Helen-kirjautuminen** ja **Poista se**. Kirjautuminen, jonka Helen on niillä antanut, päättyy itsestään vuorokauden kuluessa.
 - Käytä salasanaa, jota et käytä missään muualla.
@@ -117,7 +117,7 @@ Täällä ei ole automaattisia päivityksiä. Kun haluat uuden version, suorita 
 - **Arvio tästä kuukaudesta** olettaa, että loput päivät ovat samanlaisia kuin jo luetut. Pörssihinnat vaihtelevat paljon, joten se voi mennä kumpaan suuntaan tahansa.
 - **Pörssihinnoissa** on arvonlisävero, mutta ei sopimuksesi marginaalia eikä verkon maksuja. Huomisen hinnat tulevat yleensä noin kello 15.
 - **Useita koteja?** Avustajasi kysyy, mikä niistä, kadun nimen mukaan.
-- **Kysy itse.** Älä laita tätä ajastettuun tehtävään: jokainen kysymys käyttää kirjautumistasi Helenille.
+- **Se voi kertoa myös kysymättä.** Pyydä avustajaltasi ajastettu tehtävä: huomisen halvimmat tunnit joka iltapäivä, tai viesti, kun sähköä on kulunut paljon tavallista enemmän. Kerran tai kaksi päivässä riittää.
 - **Unohtuiko PIN-koodi?** Avaa Cloudflaressa oma Workerisi, sitten **Settings** ja **Variables and Secrets**, ja vaihda `OWNER_PIN`. Tietokoneella suorita `reset` ja kirjaudu uudelleen.
 
 [SECURITY.md](SECURITY.md) kertoo englanniksi, miten tietosi on suojattu.

@@ -55,6 +55,8 @@ export interface SignInTransaction {
   failed?: SignInFailure;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds. Without one, it was started in Settings. */
   linkNonce?: string;
+  /** signin: this server's PIN was given. A link without it is only good for the first login. */
+  pinGiven?: true;
 }
 
 const HOUR = 3_600_000;
@@ -86,6 +88,11 @@ export const LIMITS = {
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
   revokedMs: 61 * DAY,
 } as const;
+
+const LOGINS = [
+  { bucket: "login-hour", limit: LIMITS.loginsPerHour, windowMs: HOUR },
+  { bucket: "login-day", limit: LIMITS.loginsPerDay, windowMs: DAY },
+];
 
 type Expiring = { exp: number; sealed: string };
 
@@ -224,34 +231,39 @@ export class Vault {
 
   private async reserve(buckets: { bucket: string; limit: number; windowMs: number }[]): Promise<RateResult> {
     const now = this.now();
-    const states = await Promise.all(
-      buckets.map(async (b) => {
-        const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${b.bucket}`);
-        return rec && rec.exp > now ? rec : { count: 0, exp: now + b.windowMs };
-      }),
-    );
-    const full = states.filter((s, i) => s.count >= buckets[i]!.limit);
-    if (full.length) return { ok: false, retryAfterMs: Math.max(...full.map((s) => s.exp)) - now };
+    const states = await Promise.all(buckets.map((b) => this.counted(b.bucket, b.windowMs)));
+    // Full until enough of the oldest are a window ago
+    const full = buckets.flatMap(({ limit, windowMs }, i) => (states[i]!.length < limit ? [] : [states[i]!.at(-limit)! + windowMs]));
+    if (full.length) return { ok: false, retryAfterMs: Math.max(...full) - now };
     await this.sweep("rate:");
-    for (const [i, b] of buckets.entries()) await this.storage.put(`rate:${b.bucket}`, { count: states[i]!.count + 1, exp: states[i]!.exp });
+    for (const [i, b] of buckets.entries()) await this.keepCounted(b.bucket, b.windowMs, [...states[i]!, now]);
     return { ok: true };
+  }
+
+  /** When each event of the last `windowMs` was counted, oldest first: so a limit holds over any such time. */
+  private async counted(bucket: string, windowMs: number): Promise<number[]> {
+    const now = this.now();
+    const rec = await this.storage.get<{ times?: number[]; count: number; exp: number }>(`rate:${bucket}`);
+    // Up to 0.2.1 only how many: the first began the window that ends at `exp`, the others can have come at any time since
+    const times = rec?.times ?? Array.from({ length: rec?.count ?? 0 }, (_, i) => (i ? Math.min(rec!.exp, now) : rec!.exp - windowMs));
+    return times.filter((t) => t > now - windowMs);
+  }
+
+  private async keepCounted(bucket: string, windowMs: number, times: number[]): Promise<void> {
+    // `count` is for an earlier version, should somebody go back to one
+    await this.storage.put(`rate:${bucket}`, { times, count: times.length, exp: (times.at(-1) ?? this.now()) + windowMs });
   }
 
   /** Counts one sign-in at Helen before it's made, so none can go uncounted. */
   private reserveLogin(): Promise<RateResult> {
-    return this.reserve([
-      { bucket: "login-hour", limit: LIMITS.loginsPerHour, windowMs: HOUR },
-      { bucket: "login-day", limit: LIMITS.loginsPerDay, windowMs: DAY },
-    ]);
+    return this.reserve(LOGINS);
   }
 
   /** One that was counted never came as far as the password: that can't lock an account, and Helen can be down for hours. */
   returnLogin(): Promise<void> {
     return this.serial(async () => {
-      for (const key of ["rate:login-hour", "rate:login-day"]) {
-        const rec = await this.storage.get<{ count: number; exp: number }>(key);
-        if (rec && rec.count > 0) await this.storage.put(key, { ...rec, count: rec.count - 1 });
-      }
+      // The desk makes one sign-in at a time, so it's the last one
+      for (const { bucket, windowMs } of LOGINS) await this.keepCounted(bucket, windowMs, (await this.counted(bucket, windowMs)).slice(0, -1));
     });
   }
 
@@ -286,14 +298,16 @@ export class Vault {
    * A sign-in's result: finishes the sign-in (deletes it) and saves, in one
    * turn, and uses up its one-time link. False, saving nothing, when the
    * sign-in is gone: it was deleted in Settings while Helen answered, or
-   * another one used the link.
+   * another one used the link. Also when somebody else logged in meanwhile,
+   * and this one came from a link without the PIN.
    */
   saveLoginFor(signIn: string, person: { username: string; password: string }, saved: Saved): Promise<boolean> {
     return this.serial(async () => {
       const login: Login = { id: randomId(), ...person, savedAt: this.now() };
       const [kept, session] = [await this.sealer.seal("login", login), await this.sealer.seal("session", saved)];
       const tx = await this.getExpiring<SignInTransaction>(`tx:${signIn}`, true);
-      if (!tx || (tx.linkNonce && !(await this.storage.delete(`link:${tx.linkNonce}`)))) return false;
+      if (!tx || (tx.linkNonce && !tx.pinGiven && (await this.open<Login>("login")))) return false;
+      if (tx.linkNonce && !(await this.storage.delete(`link:${tx.linkNonce}`))) return false;
       await this.storage.delete(`tx:${signIn}`);
       await this.storage.put("login", kept);
       await this.storage.put("session", session);
@@ -319,6 +333,19 @@ export class Vault {
       const turn = await this.reserveLogin();
       return turn.ok ? { ok: true, username: login.username, password: login.password } : turn;
     });
+  }
+
+  /** Helen said "too many requests" to this login's password. False when it did the last time too: then nobody knows if it's about the account. */
+  limitedOnce(id: string): Promise<boolean> {
+    return this.serial(async () => {
+      const again = (await this.storage.get<string>("limited")) === id;
+      await this.storage.put("limited", id);
+      return !again;
+    });
+  }
+
+  async loginWorked(): Promise<void> {
+    await this.storage.delete("limited");
   }
 
   /** Helen didn't take this login: it's never sent again. Only the person can enter a new one. */
@@ -454,8 +481,10 @@ export class Vault {
     const now = this.now();
     if (now - (this.lastSweep.get(prefix) ?? -Infinity) < LIMITS.sweepEveryMs) return;
     this.lastSweep.set(prefix, now);
-    for (const [key, rec] of await this.storage.list<{ exp?: number }>({ prefix })) {
-      if (typeof rec?.exp === "number" && rec.exp <= now) await this.storage.delete(key);
+    for (const [key, rec] of await this.storage.list<{ exp?: number; count?: number; times?: number[] }>({ prefix })) {
+      // What 0.2.1 counted can still count after its `exp`, for a day at most (see counted)
+      const longer = rec?.count !== undefined && !rec.times ? DAY : 0;
+      if (typeof rec?.exp === "number" && rec.exp + longer <= now) await this.storage.delete(key);
     }
   }
 }

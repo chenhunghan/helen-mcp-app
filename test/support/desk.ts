@@ -7,6 +7,8 @@ import { FakeHelen, PERSON } from "../emulator/helen.ts";
 export const PIN = "2468";
 export const KEY = "ab".repeat(32);
 
+type Row = { start: string; stop: string } & Record<string, unknown>;
+
 /** What a Durable Object stores, in memory. */
 export class MemoryStorage implements VaultStorage {
   readonly kept = new Map<string, unknown>();
@@ -33,6 +35,19 @@ export class Office {
   restart(): void {
     this.vault = this.open();
     this.desk = this.sit();
+  }
+
+  /** Changes the rows of each answer whose address has this in it. */
+  rewrite(address: string, change: (row: Row) => void): void {
+    const { send } = this.helen;
+    this.helen.send = async (exchange) => {
+      const reply = await send(exchange);
+      if (!exchange.url.href.includes(address)) return reply;
+      const answer = JSON.parse(reply.body) as { series: Row[] };
+      answer.series.forEach(change);
+      return { ...reply, body: JSON.stringify(answer) };
+    };
+    this.restart();
   }
 
   /** As the page does it */

@@ -105,7 +105,7 @@ const en = {
   isKept: "Your username and password are kept here, locked, because Helen ends a login after a day.",
   isItSafe: "Is that safe?",
   isItSafeWhy: (here: boolean) =>
-    `They're locked ${here ? "on this computer" : "on your own server"} and sent only to Helen, when you ask something and the last login has ended. If Helen refuses them once, they're not tried again. You can delete them in Settings.`,
+    `They're locked ${here ? "on this computer" : "on your own server"} and sent only to Helen, when your assistant asks something and the last login has ended. If Helen refuses them once, they're not tried again. You can delete them in Settings.`,
   noPassword: "No username or password?",
   /** HTML */
   noPasswordWhy: `Log in with your bank at ${OMA_HELEN}, and choose them there.`,
@@ -289,7 +289,7 @@ const fi: Words = {
   isKept: "Tunnus ja salasana säilytetään täällä lukittuina, koska Helen päättää kirjautumisen vuorokauden jälkeen.",
   isItSafe: "Onko se turvallista?",
   isItSafeWhy: (here) =>
-    `Ne ovat lukittuina ${here ? "tällä tietokoneella" : "omalla palvelimellasi"}, ja ne lähetetään vain Helenille, kun kysyt jotain ja edellinen kirjautuminen on päättynyt. Jos Helen hylkää ne kerran, niitä ei yritetä uudelleen. Voit poistaa ne asetuksissa.`,
+    `Ne ovat lukittuina ${here ? "tällä tietokoneella" : "omalla palvelimellasi"}, ja ne lähetetään vain Helenille, kun avustajasi kysyy jotain ja edellinen kirjautuminen on päättynyt. Jos Helen hylkää ne kerran, niitä ei yritetä uudelleen. Voit poistaa ne asetuksissa.`,
   noPassword: "Eikö sinulla ole tunnusta tai salasanaa?",
   noPasswordWhy: `Kirjaudu pankkitunnuksilla osoitteessa ${OMA_HELEN} ja valitse ne siellä.`,
   typeBoth: "Kirjoita sekä käyttäjätunnus että salasana.",

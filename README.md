@@ -16,7 +16,7 @@ We don't claim that Helen allows this. You use it at your own risk.
 
 This is how it behaves:
 
-- **It asks Helen only when you ask something.** Nothing runs in the background, and nothing keeps the login awake.
+- **It does nothing by itself.** It asks Helen only when your assistant does: when you ask something, in a routine that you've set up, or when it looks on its own initiative. Nothing keeps the login awake.
 - **One request at a time,** with a pause before each new thing it asks for, and at most 60 questions an hour.
 - **It says what it is:** each request names helen-mcp-app and its version, and nothing about you.
 - **If Helen refuses, limits it or asks for a captcha, it stops for an hour** and says so. It never tries to get around that.
@@ -103,8 +103,8 @@ There are no automatic updates here. For a new version, run `git pull`, `npm ci`
 ## Your username and password
 
 - You type them only on this program's own page, never in a chat.
-- **They're kept, encrypted,** on your own server or computer. Helen ends a login after a day. Without them, you'd have to log in again on every day you ask something.
-- They're sent only to Helen, and only when you ask something and the last login has ended. That's at most 4 times an hour and 8 times a day.
+- **They're kept, encrypted,** on your own server or computer. Helen ends a login after a day. Without them, you'd have to log in again on every day it's used.
+- They're sent only to Helen, and only when your assistant asks something and the last login has ended. That's at most 4 times an hour and 8 times a day.
 - **If Helen refuses them once, the password is deleted and not tried again,** so that your account can't be locked. Your assistant then gives you a link to type the new ones.
 - **To delete them,** open **Settings**, then **Helen login** and **Delete it**. The login that Helen gave for them ends by itself within a day.
 - Use a password that you don't use anywhere else.
@@ -117,7 +117,7 @@ There are no automatic updates here. For a new version, run `git pull`, `npm ci`
 - **The estimate for this month** expects the other days to be like the ones already read. Exchange prices change a lot, so it can go either way.
 - **Exchange prices** come with VAT, without your contract's margin and the grid's fees. Tomorrow's prices usually come at about 15.
 - **Several homes?** Your assistant asks which one, by its street.
-- **Ask it yourself.** Don't put it in a routine or a scheduled task: each question uses your login at Helen.
+- **It can tell you without being asked.** Ask your assistant for a routine: tomorrow's cheapest hours every afternoon, or a word when you've used much more than usual. Once or twice a day is enough.
 - **Forgot the PIN?** On Cloudflare, open your Worker, then **Settings** and **Variables and Secrets**, and change `OWNER_PIN`. On your computer, run `reset` and log in again.
 
 How your data is protected is in [SECURITY.md](SECURITY.md).

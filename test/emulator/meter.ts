@@ -9,7 +9,8 @@ export const QUARTER = 15 * 60_000;
 export const VAT = 1.255;
 
 const round = (value: number, decimals: number) => Number(value.toFixed(decimals));
-const hourOf = (at: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Helsinki", hour: "2-digit", hourCycle: "h23" }).format(at));
+const hours = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Helsinki", hour: "2-digit", hourCycle: "h23" });
+const hourOf = (at: number) => Number(hours.format(at));
 
 /** A day's quarters: 92 or 100 of them when the clocks change */
 export interface Quarter {

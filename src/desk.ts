@@ -37,6 +37,9 @@ export class Desk {
   /** In memory only, and gone with the login they belong to */
   private contracts: { login: string; until: number; found: Contracts } | undefined;
 
+  /** In memory only: it's for a second */
+  private last = { at: -Infinity };
+
   constructor(private o: DeskOptions) {}
 
   ask(question: Question): Promise<Answer<string>> {
@@ -58,6 +61,7 @@ export class Desk {
         const turn = await vault.beginLogin(login.id);
         if (turn.ok) {
           await session.signIn({ username: turn.username, password: turn.password });
+          await vault.loginWorked();
           return null;
         }
         if ("gone" in turn) return { ok: false, problem: "gone", message: "The login was deleted or changed meanwhile. Ask again." };
@@ -111,7 +115,7 @@ export class Desk {
 
   private session(saved: Saved | undefined, keep: (saved: Saved) => Promise<void>): Session {
     const { send, userAgent, wait, now } = this.o;
-    return new Session({ send, userAgent, keep, ...(saved && { saved }), ...(wait && { wait }), ...(now && { now }) });
+    return new Session({ send, userAgent, keep, last: this.last, ...(saved && { saved }), ...(wait && { wait }), ...(now && { now }) });
   }
 
   private sources(session: Session, login: string) {
@@ -140,7 +144,9 @@ export class Desk {
       if (problem === "no-answer" && progress === "begun") await vault.returnLogin();
       // A sign-in page that isn't as we know it won't be another in a minute
       if (problem === "stopped" || (login !== undefined && progress === "begun" && problem !== "no-answer")) await vault.stop(message);
-      if (login !== undefined && progress === "password sent" && problem !== "no-answer") {
+      // Too many requests isn't about the password: one more try, after the hour's pause
+      const oneMore = login !== undefined && progress === "password sent" && err instanceof HelenError && err.limited && (await vault.limitedOnce(login));
+      if (login !== undefined && progress === "password sent" && problem !== "no-answer" && !oneMore) {
         const why: Refusal = problem === "wrong-login" ? "wrong" : "step";
         await vault.refuseLogin(login, why);
         return refusal(why);
