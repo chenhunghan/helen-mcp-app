@@ -443,6 +443,55 @@ describe("costs", () => {
     });
   });
 
+  describe("the estimate for a month in which a contract begins or ends", () => {
+    type Prices = Parameters<typeof contract>[0]["prices"];
+    const TEN: Prices = [["Perusmaksu", 6.2, "€/kk"], ["Energia", 10, "snt/kWh"]];
+    const ten = (starts: string, ends?: string, prices = TEN) => contract({ id: 1, code: "K", name: "Kiinteä", starts, ...(ends && { ends }), prices });
+    const estimate = async (contracts: ReturnType<typeof ten>[], now = "2026-03-17T10:20:00Z") => {
+      const text = await say({ ask: "cost" }, (helen) => void ((helen.contracts = contracts), (helen.clock = Date.parse(now))));
+      return text.split("\n").at(-2)!;
+    };
+    /** 10 c/kWh and 0.20 € a day, if the other days are like the ones that were read */
+    const about = (first: string, last: string, days: number) => `about €${Math.round((kWh(first, last) / 10 / ((Date.parse(last) - Date.parse(first)) / 86_400_000 + 1) + 0.2) * days)}, if`;
+
+    test("counts the days from its beginning", async () => {
+      expect(await estimate([ten("2026-03-10")])).toBe(`Estimate for 10-31 Mar 2026, when Helen sells the electricity: ${about("2026-03-10", "2026-03-16", 22)} the other days are like the 7 that were read (to Mon 16 Mar).`);
+    });
+
+    test("counts the days to its end", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-21")])).toBe(`Estimate for 1-20 Mar 2026, when Helen sells the electricity: ${about("2026-03-01", "2026-03-16", 20)} the other days are like the 16 that were read (to Mon 16 Mar).`);
+    });
+
+    test("isn't needed any more when it's over and all of its days were read", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-06")])).toBe("That's all for Mar 2026: Helen sold the electricity until Thu 5 Mar.");
+      expect(await estimate([ten("2024-01-01", "2026-03-17")])).toBe("That's all for Mar 2026: Helen sold the electricity until Mon 16 Mar.");
+    });
+
+    test("is for all of the month when one contract follows another, each with its own fee", async () => {
+      expect(await estimate([ten("2024-01-01", "2026-03-11"), ten("2026-03-11", undefined, [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]])])).toContain(`Estimate for all of Mar 2026: about €${Math.round((kWh("2026-03-01", "2026-03-16") / 160) * 31 + 2)}, if`);
+    });
+
+    test("goes on when Helen's list names the contract that follows", async () => {
+      const ends = ten("2025-03-21", "2026-03-21");
+      ends.attributes.contract_renewal = { contract_id: 2, name: "Uusi", start_date: "2026-03-21T00:00:00", end_date: null, old_contract_end_date: "2026-03-21T00:00:00" };
+      expect(await estimate([ends])).toContain(`Estimate for all of Mar 2026: ${about("2026-03-01", "2026-03-16", 31)}`);
+      // Also once that one is in the list itself, and has ended
+      const next = ten("2026-03-21", "2026-03-26", [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]]);
+      expect(await estimate([ends, next])).toMatch(/^Estimate for 1-25 Mar 2026, when/);
+    });
+
+    test("says it when the fee isn't known", async () => {
+      expect(await estimate([ten("2024-01-01", undefined, [["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+ without monthly fees, if/);
+      expect(await estimate([ten("2024-01-01", undefined, [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+, if/);
+    });
+
+    test("is right on the days around the change to summer time, and late in the evening", async () => {
+      for (const [now, last, days] of [["2026-03-28T22:30:00Z", "Sat 28 Mar", 28], ["2026-03-29T20:30:00Z", "Sat 28 Mar", 28], ["2026-03-29T21:30:00Z", "Sun 29 Mar", 29], ["2026-03-31T20:30:00Z", "Mon 30 Mar", 30]] as const) {
+        expect(await estimate([ten("2024-01-01")], now)).toBe(`Estimate for all of Mar 2026: ${about("2026-03-01", `2026-03-${days}`, 31)} the other days are like the ${days} that were read (to ${last}).`);
+      }
+    });
+  });
+
   test("a month whose last days aren't read yet isn't given as a whole one", async () => {
     const cost = (question: Omit<Extract<Question, { ask: "cost" }>, "ask">, now: string, delay = 1) => say({ ask: "cost", ...question }, (helen) => void ((helen.clock = Date.parse(now)), (helen.delay = delay)));
     const missing = (days: string) => `Not complete: no reading for ${days}, so the real cost is probably higher.`;
