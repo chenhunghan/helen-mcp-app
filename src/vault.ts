@@ -55,6 +55,8 @@ export interface SignInTransaction {
   failed?: SignInFailure;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds. Without one, it was started in Settings. */
   linkNonce?: string;
+  /** signin: this server's PIN was given. A link without it is only good for the first login. */
+  pinGiven?: true;
 }
 
 const HOUR = 3_600_000;
@@ -296,14 +298,16 @@ export class Vault {
    * A sign-in's result: finishes the sign-in (deletes it) and saves, in one
    * turn, and uses up its one-time link. False, saving nothing, when the
    * sign-in is gone: it was deleted in Settings while Helen answered, or
-   * another one used the link.
+   * another one used the link. Also when somebody else logged in meanwhile,
+   * and this one came from a link without the PIN.
    */
   saveLoginFor(signIn: string, person: { username: string; password: string }, saved: Saved): Promise<boolean> {
     return this.serial(async () => {
       const login: Login = { id: randomId(), ...person, savedAt: this.now() };
       const [kept, session] = [await this.sealer.seal("login", login), await this.sealer.seal("session", saved)];
       const tx = await this.getExpiring<SignInTransaction>(`tx:${signIn}`, true);
-      if (!tx || (tx.linkNonce && !(await this.storage.delete(`link:${tx.linkNonce}`)))) return false;
+      if (!tx || (tx.linkNonce && !tx.pinGiven && (await this.open<Login>("login")))) return false;
+      if (tx.linkNonce && !(await this.storage.delete(`link:${tx.linkNonce}`))) return false;
       await this.storage.delete(`tx:${signIn}`);
       await this.storage.put("login", kept);
       await this.storage.put("session", session);

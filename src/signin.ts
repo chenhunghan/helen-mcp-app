@@ -110,6 +110,8 @@ async function signInStep(v: View, request: Request, form: FormData, id: string,
   const vault = vaultOf(env);
   // Another tab or an earlier click used the link
   if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage(v);
+  const locked = await askPinNow(v, id, tx);
+  if (locked) return locked;
   // Another step's form, sent again (the back button, a second click): show the step it's at
   const sent = form.has("pin") ? "pin" : form.has("password") ? "login" : null;
   if (sent !== tx.stage) return render(v, id, tx);
@@ -120,7 +122,7 @@ async function signInStep(v: View, request: Request, form: FormData, id: string,
     // There's a login already (e.g. connecting a second app): done. A sign-in
     // link is for a new login, so it always goes on.
     if (check.ok && tx.kind !== "signin" && info && !info.refused) return finish(v, id, tx);
-    const next: SignInTransaction = check.ok ? { ...tx, stage: "login" } : tx;
+    const next: SignInTransaction = check.ok ? { ...tx, stage: "login", pinGiven: true } : tx;
     // Another request can have moved the sign-in on since this one loaded it: then the page shows where it is now
     if (await vault.updateSignIn(id, next, "pin")) {
       return check.ok ? render(v, id, next, undefined, { username: info?.username }) : render(v, id, next, { text: pinError(w, check), wrong: check.reason === "wrong" });
@@ -139,8 +141,20 @@ async function signInStep(v: View, request: Request, form: FormData, id: string,
   // Finished or deleted meanwhile
   const current = await vault.getSignIn(id);
   if (!current) return endedPage(v, tx);
+  const lockedMeanwhile = await askPinNow(v, id, current);
+  if (lockedMeanwhile) return lockedMeanwhile;
   const problem = answer.problem === "too-many-logins" ? { text: w.problems.tooMany(minutes(answer.retryAfterMs ?? 0)), wrong: false } : failure(w, current.failed);
   return render(v, id, current, problem, { username });
+}
+
+/** The PIN's page, when somebody has logged in since the link was opened: from then on the link needs it. */
+async function askPinNow(v: View, id: string, tx: SignInTransaction): Promise<Response | null> {
+  const vault = vaultOf(v.env);
+  if (!tx.linkNonce || tx.pinGiven || tx.stage !== "login" || !(await vault.loginInfo())) return null;
+  const next: SignInTransaction = { ...tx, stage: "pin" };
+  if (await vault.updateSignIn(id, next, "login")) return render(v, id, next);
+  const current = await vault.getSignIn(id);
+  return current ? render(v, id, current) : endedPage(v, tx);
 }
 
 const failure = (w: Words, failed: SignInFailure | undefined): Problem | undefined => failed && { text: w.problems[failed], wrong: failed === "wrong", shut: failed === "stopped" || failed === "offline" };

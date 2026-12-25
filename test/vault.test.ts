@@ -111,6 +111,26 @@ describe("the login for Helen", () => {
     expect(await vault.beginLogin(id)).toMatchObject({ ok: true });
   });
 
+  it("is replaced from a link only with this server's PIN", async () => {
+    const link = async (more: Partial<SignInTransaction> = {}) => {
+      await vault.putSignIn("t", tx({ linkNonce: (await vault.issueLinkNonce())!.nonce, ...more }));
+      return "t";
+    };
+    const other = { ...PERSON, username: "other" };
+    expect(await vault.saveLoginFor(await link(), PERSON, SAVED)).toBe(true);
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(false);
+    // Nor when Helen has refused the one that's there: a link that's opened then asks for the PIN too
+    await vault.refuseLogin((await vault.visit())!.login.id, "wrong");
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(false);
+    expect(await vault.loginInfo()).toMatchObject({ username: PERSON.username, refused: "wrong" });
+    expect(await vault.saveLoginFor(await link({ pinGiven: true }), other, SAVED)).toBe(true);
+    // From Settings: that's behind the PIN itself
+    await save();
+    // One that can't be opened any more counts as none, as on the link's first page
+    storage.kept.set("login", "sealed.otherwise");
+    expect(await vault.saveLoginFor(await link(), other, SAVED)).toBe(true);
+  });
+
   it("is used at most 4 times in any hour and 8 in any day, however they're spread", async () => {
     const id = await save();
     const from = now;

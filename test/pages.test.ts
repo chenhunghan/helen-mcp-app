@@ -394,6 +394,28 @@ describe("the sign-in pages", () => {
     expect(s.oauth.completed).toBe(2);
   });
 
+  it("ask for the PIN once somebody has logged in, also from a link that was opened before", async () => {
+    const s = setUp("en");
+    const { w, t, env } = s;
+    const [one, late, other] = [await s.browser().open(await linkFor(env)), await s.browser().open(await linkFor(env)), await s.browser().open(await linkFor(env))];
+    // Two at the same time: the second was let in by Helen too, and comes too late
+    await Promise.all([one.send({ ...PERSON }), other.send({ ...PERSON })]);
+    expect([one.heading, other.heading].sort()).toEqual([w.loggedIn, w.enterPin].sort());
+    const mine = (await t.vault.loginInfo())!.savedAt;
+    const passwords = t.helen.passwords;
+    await late.send({ username: "toinen@example.com", password: "Toinen" });
+    expect(late.heading).toBe(w.enterPin);
+    // That password went nowhere, and the owner's login is still there
+    expect(t.helen.passwords).toBe(passwords);
+    expect((await t.vault.loginInfo())!.savedAt).toBe(mine);
+    // With the PIN it goes on
+    await late.send({ pin: PIN });
+    expect(late.heading).toBe(w.logInTo);
+    await late.send({ ...PERSON });
+    expect(late.heading).toBe(w.loggedIn);
+    expect((await t.vault.loginInfo())!.savedAt).toBeGreaterThan(mine);
+  });
+
   it("keep other sites and other browsers out of Settings", async () => {
     const s = setUp("en");
     const v = s.browser();
