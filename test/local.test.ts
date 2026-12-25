@@ -54,6 +54,12 @@ describe("one request", () => {
     await expect((await sized(MOST_BYTES + 1)).ask(20_000)).rejects.toMatchObject({ reached: "beginning", timedOut: false });
   });
 
+  test.each([[403, {}], [429, {}], [503, { "cf-mitigated": "challenge" }]])("takes a %i %j for one also when its page breaks off", async (status, headers) => {
+    const { ask, heard } = await against((_, res) => void res.writeHead(status, { "Content-Length": "100", ...headers }).write("half", () => res.destroy()));
+    expect(await ask()).toMatchObject({ status, body: "" });
+    expect(heard()).toBe(1);
+  });
+
   test("never leaves this computer in a test", async () => {
     await expect(sendOnce({ url: new URL("https://login.helen.fi/"), method: "GET", headers: {}, timeoutMs: 1000 })).rejects.toMatchObject({ reached: "nothing" });
   });
@@ -75,6 +81,11 @@ describe("one request from Cloudflare", () => {
     const reply = await ask();
     expect([reply.status, reply.setCookies, reply.headers.get("location"), reply.body]).toEqual([302, ["a=1", "b=2"], "/other", "POST /uas?a=1 helen-mcp-app/test ä"]);
     expect(heard()).toBe(1);
+  });
+
+  test("takes a no for one also when its page never ends", async () => {
+    const { ask } = await against((_, res) => void res.writeHead(403, { "Content-Length": "100" }).write("half"));
+    expect(await ask(200)).toMatchObject({ status: 403, body: "" });
   });
 
   test("gives up in time, and takes a part for nothing", async () => {

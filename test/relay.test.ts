@@ -135,6 +135,22 @@ describe("the relay", () => {
     expect(direct).not.toHaveBeenCalled();
   });
 
+  it.each(["gone", "silent"])("takes a no for one that a handler told of before it was %s", async (how) => {
+    vi.useFakeTimers();
+    const direct = vi.fn();
+    vi.stubGlobal("fetch", direct);
+    const relay: Relay = async (_, refused) => {
+      refused({ reply: { status: 429, headers: [], setCookies: [], body: "" } });
+      return how === "gone" ? Promise.reject(new Error("The handler is gone")) : new Promise(() => undefined);
+    };
+    for (const request of [PAGE, FORM, { ...PAGE, headers: { Authorization: "Bearer a" } }]) {
+      const said = through(relay, () => relayed(request));
+      await vi.advanceTimersByTimeAsync(2 * PAGE.timeoutMs);
+      expect(await said).toMatchObject({ status: 429 });
+    }
+    expect(direct).not.toHaveBeenCalled();
+  });
+
   it("keeps nobody waiting for a handler that's lost without a word", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", async () => new Response("from the object"));
@@ -154,9 +170,9 @@ describe("the relay", () => {
     let relay: Relay | undefined;
     const ns = { jurisdiction: () => ns, idFromName: () => "", get: () => ({}) };
     await visit({ VAULT: ns } as unknown as Env, async (_, given) => void (relay = given));
-    expect(structuredClone(await relay!({ ...PAGE, url: PAGE.url.href }))).toMatchObject({ reply: { status: 302, setCookies: ["c=d"], body: "a" } });
+    expect(structuredClone(await relay!({ ...PAGE, url: PAGE.url.href }, () => undefined))).toMatchObject({ reply: { status: 302, setCookies: ["c=d"], body: "a" } });
     vi.stubGlobal("fetch", () => Promise.reject(new Error("no")));
-    expect(await relay!({ ...PAGE, url: PAGE.url.href })).toEqual({ none: { reached: "nothing", timedOut: false } });
+    expect(await relay!({ ...PAGE, url: PAGE.url.href }, () => undefined)).toEqual({ none: { reached: "nothing", timedOut: false } });
     await visit({ VAULT: ns, LOCAL: {} } as unknown as Env, async (_, given) => void (relay = given));
     expect(relay).toBeUndefined();
   });

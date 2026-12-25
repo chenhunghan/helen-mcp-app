@@ -13,13 +13,14 @@ import { NoAnswer, type Exchange, type Reply, type Send } from "./helen/send.ts"
 /** An exchange and what came of it, as they can cross between the two: errors lose their class on the way, so they go as data */
 type Asked = Omit<Exchange, "url"> & { url: string };
 type Heard = { reply: Omit<Reply, "headers"> & { headers: [string, string][] } } | { none: Pick<NoAnswer, "reached" | "timedOut"> };
-/** It throws only when the handler itself is gone. */
-export type Relay = (request: Asked) => Promise<Heard>;
+/** It throws only when the handler itself is gone. A no is told at once: the handler can be gone before the page that comes with it is there. */
+export type Relay = (request: Asked, refused: (no: Heard) => void) => Promise<Heard>;
 
-const relay: Relay = async (request) => {
+const carried = (reply: Reply): Heard => ({ reply: { ...reply, headers: [...(reply.headers as Headers)] } });
+
+const relay: Relay = async (request, refused) => {
   try {
-    const reply = await fetchOnce({ ...request, url: new URL(request.url) });
-    return { reply: { ...reply, headers: [...(reply.headers as Headers)] } };
+    return carried(await fetchOnce({ ...request, url: new URL(request.url) }, async (no) => refused(carried(no))));
   } catch (err) {
     const { reached, timedOut } = err as NoAnswer;
     return { none: { reached, timedOut } };
@@ -53,20 +54,24 @@ export const relayed: Send = async (request) => {
   const way = current.getStore();
   if (!way?.relay) return fetchOnce(request);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let no: Heard | undefined;
   const lost = new Promise<Heard>((resolve) => {
     timer = setTimeout(() => {
       way.relay = undefined;
-      resolve({ none: { reached: "nothing", timedOut: true } });
+      resolve(no ?? { none: { reached: "nothing", timedOut: true } });
     }, request.timeoutMs + MARGIN_MS);
   });
   let heard: Heard;
   try {
-    heard = await Promise.race([way.relay({ ...request, url: request.url.href }), lost]);
+    heard = await Promise.race([way.relay({ ...request, url: request.url.href }, (refused) => void (no = refused)), lost]);
   } catch {
     way.relay = undefined;
-    // It may have been sent: only what's read with the token is asked for again. The rest is a sign-in, whose addresses can hold a code that's good once, or its renewal
-    if (request.method !== "GET" || !request.headers["Authorization"]) throw new NoAnswer("nothing", false);
-    return fetchOnce(request);
+    if (!no) {
+      // It may have been sent: only what's read with the token is asked for again. The rest is a sign-in, whose addresses can hold a code that's good once, or its renewal
+      if (request.method !== "GET" || !request.headers["Authorization"]) throw new NoAnswer("nothing", false);
+      return fetchOnce(request);
+    }
+    heard = no;
   } finally {
     clearTimeout(timer);
   }
