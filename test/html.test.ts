@@ -1,5 +1,5 @@
 /** The one frame of every page, src/html.ts, and what it lets a page run. */
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { page, sha256Base64 } from "../src/html.ts";
 
 const FORM = `<form method="post"><button>Next</button></form>`;
@@ -17,4 +17,14 @@ it("allows exactly the scripts a page has, by their hashes, and none on a page w
       ["default-src 'none'", "style-src 'unsafe-inline'", "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'", ...(count ? [`script-src ${hashes.join(" ")}`] : [])].join("; "),
     );
   }
+});
+
+it("a page with a copy button reaches the next visitor when the first one left early", async () => {
+  // Cloudflare never settles what a request waited for once it has ended
+  vi.resetModules();
+  const { copyScript } = await import("../src/html.ts");
+  const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(() => new Promise<never>(() => {}));
+  void copyScript();
+  expect((await copyScript()).sha256).toMatch(/^[\w+/]{43}=$/);
+  digest.mockRestore();
 });
