@@ -144,6 +144,15 @@ describe("homes", () => {
     expect(await both.say({ ask: "contract" })).toMatch(/Olematontie 3 A 7:\n[^]*Rantapolku 9:\nElectricity: "Mökkisähkö"/);
   });
 
+  test("the one whose street was given in full is meant, though another begins with the same", async () => {
+    const office = await Office.open((helen) => helen.contracts.push(cottage({ street: "Olematontie 3 A 70" })));
+    const listed = /in place: (.*)\.$/.exec(await office.say({ ask: "use" }))![1]!.split("; ");
+    expect(listed).toEqual(["Olematontie 3 A 7", "Olematontie 3 A 70"]);
+    for (const place of [...listed, " olematontie  3 a 7"]) expect((await office.say({ ask: "use", place })).toLowerCase()).toContain(`electricity use at ${place.trim().toLowerCase().replace("  ", " ")},`);
+    // A part that fits both is still asked about
+    expect(await office.say({ ask: "use", place: "Olematontie 3" })).toMatch(/^unclear: There are several homes/);
+  });
+
   test("where Helen has only the grid transfer, use is read by the grid's own meter, and there are no costs", async () => {
     const office = await Office.open((helen) => void (helen.contracts = helen.contracts.slice(2)));
     expect(await office.say({ ask: "use", period: "last_month" })).toContain(rounded(kWh("2026-02-01", "2026-02-28")));

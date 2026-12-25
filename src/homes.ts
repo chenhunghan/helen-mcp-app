@@ -28,7 +28,10 @@ const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
 export function homeOf(homes: readonly Home[], today: string, wanted?: string): Home {
   if (!homes.length) throw new Unclear("Helen's list has no contract for electricity in this account.");
   const list = (of: readonly Home[]) => of.map((h) => h.street).join("; ");
-  const found = wanted === undefined ? homes.filter((h) => h.contracts.some((c) => runs(c, today))) : homes.filter((h) => plain(h.street).includes(plain(wanted)));
+  const partly = wanted === undefined ? homes.filter((h) => h.contracts.some((c) => runs(c, today))) : homes.filter((h) => plain(h.street).includes(plain(wanted)));
+  // "Olematontie 3 A 7" is a part of "Olematontie 3 A 70" too
+  const exactly = wanted === undefined ? [] : partly.filter((h) => plain(h.street) === plain(wanted));
+  const found = exactly.length ? exactly : partly;
   const [home] = found.length ? found : wanted === undefined ? homes : [];
   if (!home) throw new Unclear(`There's no such home. These are: ${list(homes)}.`);
   if ((found.length || homes.length) > 1) throw new Unclear(`There are several homes. Ask the user which one, and give it in place: ${list(found.length ? found : homes)}.`);
