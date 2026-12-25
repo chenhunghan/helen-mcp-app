@@ -385,6 +385,12 @@ describe("costs", () => {
     expect(await say({ ask: "cost", from: "2025-11", to: "2026-02" }, since("2026-01-08"))).toContain("Helen has no costs for 1 Nov 2025 - 7 Jan 2026.");
     expect(await say({ ask: "cost" }, since("2026-03-10"))).toContain("Helen has no costs for 1-9 Mar 2026.");
     expect(await say({ ask: "cost", period: "last_12_months" })).not.toContain("no costs");
+    // On the first day without a contract
+    const over = await say({ ask: "cost" }, (helen) => {
+      helen.clock = Date.parse("2026-03-01T08:00:00Z");
+      helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2024-01-01", ends: "2026-03-01", prices: [["Energia", 10, "snt/kWh"]] })];
+    });
+    expect(over).toMatch(/\nFeb 2026: €.*\nHelen has no costs for Sun 1 Mar 2026\.\n/);
   });
 
   describe("a value that Helen leaves out", () => {

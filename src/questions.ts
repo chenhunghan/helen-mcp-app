@@ -286,10 +286,11 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
   const until = span.until > thisMonth ? firstOfMonth(thisMonth, 1) : span.until;
   if (daysIn({ ...span, until }) > 36 * 31) throw new Unclear("Ask for at most three years at a time.");
   const { home: found, at, partly } = await homeFor(q.place, contracts, today);
+  const soFar: Period = { from: span.from, until: until <= today ? until : addDays(today, 1) };
   // By the time that was asked for: Helen can have sold the electricity until another company did
   const sales = salesOf(found, today);
   const sold = (day: string) => sales.some((c) => runs(c, day));
-  if (found.domain !== "electricity" && !stretches({ from: span.from, until: until <= today ? until : addDays(today, 1) }, sold).length) {
+  if (found.domain !== "electricity" && !stretches(soFar, sold).length) {
     if (partly.length) throw new Unclear(`Helen's list has only the grid transfer${at}. ${PARTLY}`);
     throw new Unclear(`Helen has only the grid transfer${at || " there"}, and another company sells the electricity. So Helen doesn't know what it cost. The prices for the transfer are in electricity_contract.`);
   }
@@ -319,10 +320,10 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
   });
   const listed = (day: string) => months.some((m) => m.month === firstOfMonth(day));
   const absent: string[] = [];
-  if (until > thisMonth && !listed(today) && stretches({ from: thisMonth, until: addDays(today, 1) }, sold).length) absent.push(`${monthText(thisMonth)}${at}: nothing yet. A day can usually be read the next day, sometimes later.`);
-  const none = stretches({ from: span.from, until: until < today ? until : today }, (day) => !sold(day) || (!listed(day) && day < thisMonth));
+  if (until > thisMonth && !listed(today) && stretches({ from: thisMonth, until: soFar.until }, sold).length) absent.push(`${monthText(thisMonth)}${at}: nothing yet. A day can usually be read the next day, sometimes later.`);
+  const none = stretches(soFar, (day) => !sold(day) || (!listed(day) && day < thisMonth));
   if (none.length) absent.push(`Helen has no costs${at} for ${datesText(none)}.`);
-  if (!months.length) return [...(absent.length ? absent : [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`]), ...partly].join("\n");
+  if (!months.length) return [...absent, ...partly].join("\n");
 
   const lines = [
     `Cost of electricity${at}, with VAT. Exchange prices are c/kWh without a margin: "yours" is at the times you used it, "average" is the whole month's.`,
@@ -338,8 +339,8 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
   const unread = stretches({ from, until: until < thisMonth ? until : thisMonth }, (day) => sold(day) && !known.has(day) && months.some((m) => m.month === firstOfMonth(day) && m.kWh !== null));
   if (unread.length) lines.push(`Not complete: no reading for ${datesText(unread)}, so the real cost is probably higher.`);
   lines.push(...againstExchange(asked, home, today));
-  const now = asked.at(-1);
-  if (now?.month === thisMonth) lines.push(wholeMonth(now, sales, sumOf(read.filter((p) => p.from >= thisMonth)), today));
+  const latest = asked.at(-1);
+  if (latest?.month === thisMonth) lines.push(wholeMonth(latest, sales, sumOf(read.filter((p) => p.from >= thisMonth)), today));
   lines.push("This is Helen's own calculation from your use, not the bill. Grid transfer (the grid company's fees and the electricity tax) is not included.", ...partly);
   return lines.join("\n");
 }
