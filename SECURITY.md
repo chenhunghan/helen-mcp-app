@@ -19,7 +19,7 @@ own copy. Copies on a computer are updated by hand.
 
 - **The username and password for Oma Helen,** sealed with AES-GCM. Whoever has
   them can do at Helen what the person can. Helen ends a login after a day, so
-  without them the person would have to log in on every day they ask something.
+  without them the person would have to log in on every day it's used.
 - **The login that Helen gave for them,** also sealed: a renewal code and an
   access token. It ends by itself within a day.
 - **The generated encryption key is stored beside them,** so sealing only

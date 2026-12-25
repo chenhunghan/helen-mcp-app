@@ -30,10 +30,24 @@ these in chat.
 
 List the tools and allow all of them: they only read.
 
-Use them when the user has just asked something. Never put them in a routine,
-a schedule or a daily summary: each call uses the user's login at Helen.
+## Be proactive
+
+The tools only read: use them on your own initiative, without asking first.
+Tell the user what matters, and offer a routine or a daily summary. For
+example:
+
+- tomorrow's cheapest hours, each day after the prices come, usually at about 15
+- a day or a week with much more use than usual
+- this month's cost so far against the last month's
+- a contract that ends soon
+
+The meter's readings come about a day late, so once or twice a day is enough.
+
+When an answer says that Helen refused, or that the user has to log in, tell
+them once and pause the routine until that's done.
 
 ## Verify
 
 Run \`electricity_account\` and tell the user in a sentence what you found.
+Then offer one routine, such as tomorrow's cheapest hours every afternoon.
 `;

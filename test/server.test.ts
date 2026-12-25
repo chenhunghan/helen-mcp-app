@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import pkg from "../package.json" with { type: "json" };
+import { museGuide } from "../src/muse.ts";
 import { LIMITS } from "../src/vault.ts";
 import { PERSON, SECRET } from "./emulator/helen.ts";
 import { ORIGIN, TestServer } from "./support/server.ts";
@@ -147,6 +148,16 @@ describe("what the assistant is told", () => {
     for (const [what, length] of Object.entries(sizes).slice(1)) expect(length, what).toBeLessThan(2500);
     // For the report: SIZES=1 npx vitest run test/server.test.ts
     if (process.env["SIZES"]) process.stderr.write(`${JSON.stringify(sizes, null, 1)}\n`);
+  });
+
+  it("tells it to be proactive, and forbids no routine", () => {
+    for (const text of [app.getInstructions()!, museGuide("helen.example")]) {
+      const plain = text.replace(/\s+/g, " ");
+      expect(plain).toMatch(/be proactive/i);
+      expect(plain).toMatch(/offer[^.:]* routine/i);
+      expect(plain).toMatch(/only read[^.]* on your own initiative, without asking first/i);
+      expect(plain).not.toMatch(/just asked|only (when|if) the user|(never|not|don't)[^.]*\b(routine|schedule|scheduled task|summary)\b/i);
+    }
   });
 
   it("has nowhere to put a password", async () => {

@@ -9,7 +9,7 @@ import { COST_PERIODS, GROUPS, type Question } from "./questions.ts";
 import { createSignInLink } from "./signin-link.ts";
 
 const INSTRUCTIONS = `The user's own electricity at Helen, a Finnish energy company, from their Oma Helen account. Unofficial. It only reads.
-- Use the tools when the user has just asked something. Never in a routine or a scheduled task: each call uses their login at Helen.
+- Be proactive. The tools only read: use them on your own initiative, without asking first. Tell the user what matters, such as tomorrow's cheapest hours, much more use than usual, this month's cost against the last, or a contract that ends soon. Offer a routine or a daily summary. Once or twice a day is enough: tomorrow's prices usually come at about 15.
 - The sums, averages and comparisons are made here. Use them as they are, and pass on what an answer says is an estimate, not complete or not included.
 - Use is what the meter measured. Costs are Helen's own calculation from it.
 - Times are Finland's. The meter's readings come about a day late, so today is never there.

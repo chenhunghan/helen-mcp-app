@@ -27,10 +27,12 @@ Finnish: change both.
 - Everything here is public: nothing about a real account in code, tests, docs,
   commits or issues, besides how Helen's answers are built. Everything in
   `test/emulator` is invented.
-- Helen is asked only as a direct result of what a person asked: no background
-  work, no keep-alive, no schedule, no alarms. One request at a time, with
-  pauses. Only where a browser goes on by itself (a redirect, the sign-in's
-  pages after the password) is there none.
+- The server does nothing by itself: no background work, no keep-alive, no
+  schedule, no alarms. A call from an assistant, also from a routine, is a
+  person's use. The tools only read, so assistants are told to use them on
+  their own initiative (`src/server.ts`, `src/muse.ts`). One request at a time,
+  with pauses. Only where a browser goes on by itself (a redirect, the
+  sign-in's pages after the password) is there none.
 - If Helen refuses, limits, shows a captcha or an unknown step: stop and say so.
   Never look for a way around it, and never make the `User-Agent` look like a
   browser.
