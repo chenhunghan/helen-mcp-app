@@ -12,6 +12,19 @@ import { KEY, PIN } from "./desk.ts";
 export { PIN };
 export const ORIGIN = "https://helen.example";
 
+/** Only Cloudflare carries a function to a Durable Object (test/relay.test.ts). */
+function withoutRelay(vaults: Env["VAULT"]): Env["VAULT"] {
+  const get = (id: DurableObjectId) =>
+    new Proxy(vaults.get(id), {
+      get: (vault, method) => {
+        const call = Reflect.get(vault, method) as ((...args: unknown[]) => unknown) | undefined;
+        return call && ((...args: unknown[]) => call(...args.filter((a) => typeof a !== "function")));
+      },
+    });
+  const ns = { jurisdiction: () => ns, idFromName: (name: string) => vaults.idFromName(name), get };
+  return ns as unknown as Env["VAULT"];
+}
+
 /** What Store keeps in a file, in memory. */
 class MemoryStore {
   readonly kept = new Map<string, unknown>();
@@ -42,7 +55,7 @@ export class TestServer {
     };
     this.objects = new Objects<Env>(this.store, { HelenVault: TestVault });
     this.env = {
-      VAULT: this.objects.namespace("HelenVault") as Env["VAULT"],
+      VAULT: withoutRelay(this.objects.namespace("HelenVault") as Env["VAULT"]),
       OWNER_PIN: o.pin ?? PIN,
       TOKEN_ENCRYPTION_KEY: KEY,
       ...(o.local !== false && { LOCAL: { reset: "npx helen-mcp-app reset", send: helen.send } }),

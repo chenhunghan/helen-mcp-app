@@ -36,6 +36,13 @@ Finnish: change both.
 - If Helen refuses, limits, shows a captcha or an unknown step: stop and say so.
   Never look for a way around it, and never make the `User-Agent` look like a
   browser.
+- On Cloudflare, requests to Helen leave from the Worker's `fetch` handler, which
+  `placement` runs in Finland; it doesn't apply to Durable Objects. The object
+  decides what is asked and when, and hands each exchange back (`src/relay.ts`).
+  Every call that may ask Helen goes through `visit()` there. It's where the
+  customers are, not a way around a refusal: that still stops everything for an
+  hour. A login or a renewal that was on its way when the handler ended is never
+  sent again.
 - **A password is sent once.** A `Session` sends it once in its life, only to
   `https://login.helen.fi`. The desk uses the kept one only when the renewal has
   ended or was refused. If Helen refuses it, or wants something more after it,

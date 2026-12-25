@@ -6,6 +6,7 @@ import { Sealer } from "./crypto.ts";
 import { encryptionKey, vaultOf, type Env } from "./env.ts";
 import { PERIODS } from "./periods.ts";
 import { COST_PERIODS, GROUPS, type Question } from "./questions.ts";
+import { visit } from "./relay.ts";
 import { createSignInLink } from "./signin-link.ts";
 
 const INSTRUCTIONS = `The user's own electricity at Helen, a Finnish energy company, from their Oma Helen account. Unofficial. It only reads.
@@ -46,7 +47,7 @@ export function createServer(env: Env, origin: string, { updates }: { updates?: 
 
   /** Asks Helen, and says the answer or why there's none. */
   async function ask(question: Question) {
-    const a = await vault.ask(question);
+    const a = await visit(env, (v, relay) => v.ask(question, relay));
     if (a.ok) return said(a.value);
     const wait = a.retryAfterMs ? ` Try again in ${Math.ceil(a.retryAfterMs / 60_000)} minutes.` : "";
     switch (a.problem) {

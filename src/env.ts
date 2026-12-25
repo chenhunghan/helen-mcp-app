@@ -32,7 +32,7 @@ export interface WorkerEnv extends Env {
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
-/** Stores and runs only inside the EU. */
+/** Stores and runs only inside the EU. Requests to Helen leave from the Worker (src/relay.ts). */
 function inEu(vaults: Env["VAULT"]): Env["VAULT"] {
   try {
     return vaults.jurisdiction("eu");

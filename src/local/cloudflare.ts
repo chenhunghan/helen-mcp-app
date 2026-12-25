@@ -7,3 +7,6 @@ export class DurableObject<Env = unknown> {
     this.env = env;
   }
 }
+
+/** Only the Worker needs it: here a call goes on when its assistant has gone. */
+export const waitUntil = (_work: Promise<unknown>): void => undefined;

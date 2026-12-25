@@ -34,6 +34,10 @@ describe("wrangler.jsonc", () => {
     expect(wrangler.upload_source_maps).toBe(false);
   });
 
+  it("sends requests to Helen from Finland", () => {
+    expect(wrangler.placement).toEqual({ mode: "targeted", region: "gcp:europe-north1" });
+  });
+
   it("has an address, and nothing that runs by itself", () => {
     expect(wrangler.workers_dev).toBe(true);
     expect(wrangler.triggers).toBeUndefined();

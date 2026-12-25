@@ -8,3 +8,4 @@ export class DurableObject {
 export class WorkerEntrypoint {}
 export class RpcTarget {}
 export const env = {};
+export const waitUntil = () => undefined;
