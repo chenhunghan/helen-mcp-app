@@ -273,8 +273,8 @@ const clock = (hour: number): string => String(hour).padStart(2, "0");
 interface Month {
   month: string;
   energy: number;
-  fees: number;
-  kWh: number;
+  fees: number | null;
+  kWh: number | null;
   /** c/kWh at the exchange when the electricity was used, and on average */
   exchange: number | null;
   average: number | null;
@@ -309,16 +309,19 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
       {
         month,
         energy,
-        fees: row.values["electricity_energy_fixed_cost_vat"] ?? 0,
-        kWh: total(own.map((p) => p.kWh ?? 0)),
+        fees: row.values["electricity_energy_fixed_cost_vat"] ?? null,
+        kWh: own.length ? total(own.map((p) => p.kWh ?? 0)) : null,
         exchange: row.values["purchased_electricity_spot_prices_vat"] ?? null,
         average: row.values["electricity_spot_prices_vat"] ?? null,
       },
     ];
   });
-  const waits = until > thisMonth && stretches({ from: thisMonth, until: addDays(today, 1) }, sold).length > 0 && !months.some((m) => m.month === thisMonth);
-  const absent = waits ? [`${monthText(thisMonth)}${at}: nothing yet. A day can usually be read the next day, sometimes later.`] : [];
-  if (!months.length) return [...(waits ? absent : [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`]), ...partly].join("\n");
+  const listed = (day: string) => months.some((m) => m.month === firstOfMonth(day));
+  const absent: string[] = [];
+  if (until > thisMonth && !listed(today) && stretches({ from: thisMonth, until: addDays(today, 1) }, sold).length) absent.push(`${monthText(thisMonth)}${at}: nothing yet. A day can usually be read the next day, sometimes later.`);
+  const none = stretches({ from: span.from, until: until < today ? until : today }, (day) => !sold(day) || (!listed(day) && day < thisMonth));
+  if (none.length) absent.push(`Helen has no costs${at} for ${datesText(none)}.`);
+  if (!months.length) return [...(absent.length ? absent : [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`]), ...partly].join("\n");
 
   const lines = [
     `Cost of electricity${at}, with VAT. Exchange prices are c/kWh without a margin: "yours" is at the times you used it, "average" is the whole month's.`,
@@ -326,9 +329,12 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
     ...absent,
   ];
   const asked = months.filter((m) => m.month >= span.from);
-  if (asked.length > 1) lines.push(`Together ${euros(total(asked.map((m) => m.energy + m.fees)))} for ${kWh(total(asked.map((m) => m.kWh)))}.`);
+  if (asked.length > 1) {
+    const used = asked.some((m) => m.kWh === null) ? "" : ` for ${kWh(total(asked.map((m) => m.kWh ?? 0)))}`;
+    lines.push(`Together ${euros(total(asked.map((m) => m.energy + (m.fees ?? 0))))}${used}${asked.some((m) => m.fees === null) ? ", without the fees that Helen doesn't give" : ""}.`);
+  }
   const known = new Set(read.map((p) => p.from));
-  const unread = stretches({ from, until: until < thisMonth ? until : thisMonth }, (day) => sold(day) && !known.has(day) && months.some((m) => m.month === firstOfMonth(day)));
+  const unread = stretches({ from, until: until < thisMonth ? until : thisMonth }, (day) => sold(day) && !known.has(day) && months.some((m) => m.month === firstOfMonth(day) && m.kWh !== null));
   if (unread.length) lines.push(`Not complete: no reading for ${datesText(unread)}, so the real cost is probably higher.`);
   lines.push(...againstExchange(asked, home, today));
   if (asked.at(-1)?.month === thisMonth) lines.push(wholeMonth(home, asked.at(-1), sumOf(read.filter((p) => p.from >= thisMonth)), today));
@@ -348,10 +354,10 @@ function stretches({ from, until }: Period, fit: (day: string) => boolean): Peri
   return list;
 }
 
-/** "27-28 Feb 2026", or how many days when they're scattered */
+/** "27-28 Feb 2026", "Jan 2026" as in the months' own lines, or how many days when they're scattered */
 function datesText(list: readonly Period[]): string {
   const [first, last] = [list[0], list.at(-1)];
-  if (!first || !last || list.length <= 3) return list.map(periodText).join(", ");
+  if (!first || !last || list.length <= 3) return list.map((p) => (p.from.endsWith("-01") && p.until === firstOfMonth(p.from, 1) ? monthText(p.from) : periodText(p))).join(", ");
   return `${total(list.map(daysIn))} days between ${dayText(first.from)} and ${dayText(addDays(last.until, -1))}`;
 }
 
@@ -364,19 +370,21 @@ const costLine =
   (m: Month): string => {
     const each = m.kWh ? ` at ${cents((m.energy / m.kWh) * 100)} c` : "";
     const exchange = m.exchange === null || m.average === null ? "" : ` Exchange: yours ${cents(m.exchange)}, average ${cents(m.average)}.`;
-    return `${monthText(m.month)}${m.month === thisMonth ? " so far" : ""}: ${euros(m.energy + m.fees)} = energy ${euros(m.energy)} (${kWh(m.kWh)}${each}) + monthly fees ${euros(m.fees)}.${exchange}`;
+    return `${monthText(m.month)}${m.month === thisMonth ? " so far" : ""}: ${euros(m.energy + (m.fees ?? 0))} = energy ${euros(m.energy)} (${m.kWh === null ? "Helen doesn't say for how much" : kWh(m.kWh) + each})${m.fees === null ? ", without monthly fees, which Helen doesn't give" : ` + monthly fees ${euros(m.fees)}`}.${exchange}`;
   };
 
 const isExchange = (c: Contract): boolean => c.products.some((p) => p.kinds.includes("spot-electricity"));
 
 function againstExchange(months: readonly Month[], home: Home, today: string): string[] {
-  const known = months.flatMap((m) => (m.exchange === null || m.average === null || !m.kWh ? [] : [{ ...m, exchange: m.exchange, average: m.average }]));
+  const known = months.flatMap((m) => (m.exchange === null || m.average === null || !m.kWh ? [] : [{ ...m, kWh: m.kWh, exchange: m.exchange, average: m.average }]));
+  // Nothing used is nothing to compare. Anything else that's left out is said.
+  const left = stretches({ from: months[0]?.month ?? today, until: firstOfMonth(months.at(-1)?.month ?? today, 1) }, (day) => months.some((m) => m.month === firstOfMonth(day) && m.kWh !== 0 && !known.some((k) => k.month === m.month)));
   const used = total(known.map((m) => m.kWh));
   if (!used) return [];
   const extra = total(known.map((m) => m.energy - (m.kWh * m.exchange) / 100));
   const timing = total(known.map((m) => (m.kWh * (m.exchange - m.average)) / 100));
   const each = (euro: number) => `${cents((Math.abs(euro) / used) * 100)} c/kWh`;
-  const when = months.length > 1 ? "In these months" : `In ${monthText(months[0]?.month ?? today)}`;
+  const when = left.length ? `Without ${datesText(left)}, which can't be compared,` : months.length > 1 ? "In these months" : `In ${monthText(months[0]?.month ?? today)}`;
   const now = home.contracts.find((c) => c.domain === "electricity" && runs(c, today));
   // The same contract all the time, or nobody can say what the difference is
   const margin = now && isExchange(now) && (now.starts ?? "") <= (known[0]?.month ?? "");

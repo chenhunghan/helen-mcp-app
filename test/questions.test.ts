@@ -283,7 +283,7 @@ describe("homes", () => {
     // What another company sold is in no line and in no sum
     const year = await cost({ period: "last_year" });
     expect(year.match(/^\w{3} 2025: €/gm)).toHaveLength(6);
-    expect(/Together .*/.exec(year)).toEqual(/Together .*/.exec(half));
+    expect(/Together .*/.exec(year)![0]).toBe(/Together .*/.exec(half)![0]);
     // Not even when it began in the middle of a month
     const middle = await cost({ from: "2025-05", to: "2025-06" }, "2025-06-15");
     expect(middle).toMatch(new RegExp(`\\nJun 2025: .*\\(${rounded(kWh("2025-06-01", "2025-06-14"))} at 9\\.11 c\\)`));
@@ -374,6 +374,73 @@ describe("costs", () => {
       helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: "2025-03-01", ends: "2026-03-02", prices: [["Energia", 10, "snt/kWh"]] })];
     });
     expect(over).toContain(nothing("Mar 2026"));
+  });
+
+  test("what Helen gives no costs for is named, also when that's a part of a month", async () => {
+    const since = (day: string) => (helen: FakeHelen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "K", starts: day, prices: [["Energia", 10, "snt/kWh"], ["Perusmaksu", 4.95, "€/kk"]] })]);
+    const text = await say({ ask: "cost", period: "last_12_months" }, since("2025-12-10"));
+    expect(text.match(/^\w{3} 20\d\d: €/gm)).toHaveLength(3);
+    expect(text).toContain("\nHelen has no costs for 1 Mar - 9 Dec 2025.\n");
+    // From one year to the next
+    expect(await say({ ask: "cost", from: "2025-11", to: "2026-02" }, since("2026-01-08"))).toContain("Helen has no costs for 1 Nov 2025 - 7 Jan 2026.");
+    expect(await say({ ask: "cost" }, since("2026-03-10"))).toContain("Helen has no costs for 1-9 Mar 2026.");
+    expect(await say({ ask: "cost", period: "last_12_months" })).not.toContain("no costs");
+  });
+
+  describe("a value that Helen leaves out", () => {
+    /** December to February, with this in January's row in place of what Helen gives */
+    const january = async (address: string, values: Record<string, number | null>, question: Question = { ask: "cost", from: "2025-12", to: "2026-02" }) => {
+      const office = await Office.open();
+      office.rewrite(address, (row) => void (dayOf(Date.parse(row.start)).startsWith("2026-01") && Object.assign(row, values)));
+      return office.say(question);
+    };
+    const COSTS = "/electricity-costs?";
+    const USE = `/${METER}/electricity?`;
+    const all = kWh("2025-12-01", "2026-02-28");
+    const without = all - kWh("2026-01-01", "2026-01-31");
+    const more = (text: string) => Number(/the energy cost €([\d.]+) more/.exec(text)![1]);
+
+    test("a whole month: it's named, and in no sum", async () => {
+      const text = await january(COSTS, { electricity_energy_cost_vat: null });
+      expect(text).not.toContain("Jan 2026:");
+      expect(text).toContain("Helen has no costs for Jan 2026.");
+      expect(text).toContain(` for ${rounded(without)}.`);
+      // Also when it's the only month that was asked for
+      expect(await january(COSTS, { electricity_energy_cost_vat: null }, { ask: "cost", from: "2026-01", to: "2026-01" })).toMatch(/\nDec 2025: €.*\nHelen has no costs for Jan 2026\.\n/);
+    });
+
+    test("the monthly fees", async () => {
+      const text = await january(COSTS, { electricity_energy_fixed_cost_vat: null });
+      expect(text).toMatch(/\nJan 2026: €78\.33 = energy €78\.33 \(557 kWh at 14\.06 c\), without monthly fees, which Helen doesn't give\. Exchange/);
+      expect(text).toContain(`Together €225.69 for ${rounded(all)}, without the fees that Helen doesn't give.`);
+    });
+
+    test("the use", async () => {
+      const text = await january(USE, { electricity: null });
+      expect(text).toContain("Jan 2026: €83.28 = energy €78.33 (Helen doesn't say for how much) + monthly fees €4.95.");
+      expect(text).toContain("Together €230.64.");
+      expect(text).toContain("Without Jan 2026, which can't be compared, the energy cost €3.97 more than at exchange prices");
+      expect(text).not.toContain("0.0 kWh");
+    });
+
+    test("the exchange's price", async () => {
+      const text = await january(COSTS, { purchased_electricity_spot_prices_vat: null });
+      expect(text).toContain(`Together €230.64 for ${rounded(all)}.`);
+      expect(text).toContain("Without Jan 2026, which can't be compared, the energy cost €3.97 more than at exchange prices");
+      expect(more(text)).toBeLessThan(more(await january(COSTS, {})));
+    });
+
+    test("isn't a 0 that Helen gives: an empty home that was read", async () => {
+      const office = await Office.open();
+      const inJanuary = (row: { start: string }) => dayOf(Date.parse(row.start)).startsWith("2026-01");
+      office.rewrite(USE, (row) => void (inJanuary(row) && (row["electricity"] = 0)));
+      office.rewrite(COSTS, (row) => void (inJanuary(row) && Object.assign(row, { electricity_energy_cost_vat: 0, electricity_energy_fixed_cost_vat: 0, purchased_electricity_spot_prices_vat: null })));
+      const text = await office.say({ ask: "cost", from: "2025-12", to: "2026-02" });
+      expect(text).toContain("\nJan 2026: €0.00 = energy €0.00 (0.0 kWh) + monthly fees €0.00.\n");
+      expect(text).toContain(` for ${rounded(without)}.`);
+      expect(text).toContain("In these months the energy cost");
+      expect(text).not.toMatch(/no costs|Not complete/);
+    });
   });
 
   test("a month whose last days aren't read yet isn't given as a whole one", async () => {
