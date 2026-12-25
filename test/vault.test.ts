@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Sealer } from "../src/crypto.ts";
+import { encryptionKey, type Env } from "../src/env.ts";
 import { LIMITS, Vault, type SignInTransaction } from "../src/vault.ts";
 import { MemoryStorage } from "./support/desk.ts";
 
@@ -68,6 +69,19 @@ describe("the encryption key", () => {
     await vault.putSignIn("t", tx());
     expect(await vault.getSignIn("t")).toEqual(tx());
     // Once it's there, it's kept
+    expect(loads).toBe(2);
+  });
+
+  it("reaches the next request when the one that asked first is gone before it came", async () => {
+    let loads = 0;
+    // Cloudflare never settles what a request waited for once it has ended
+    const keyring = { generatedKey: () => (++loads === 1 ? new Promise<string>(() => {}) : Promise.resolve("ab".repeat(32))) };
+    const vaults = { jurisdiction: () => vaults, idFromName: (name: string) => name, get: () => keyring };
+    const env = { VAULT: vaults } as unknown as Env;
+    void encryptionKey(env);
+    expect(await encryptionKey(env)).toBe("ab".repeat(32));
+    // Once it's there, it's kept
+    await encryptionKey(env);
     expect(loads).toBe(2);
   });
 });
