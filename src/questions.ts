@@ -222,20 +222,26 @@ async function byHour(helen: Sources["helen"], home: Home, at: string, past: Per
     const until = addDays(from, HOUR_DAYS);
     rows.push(...(await helen.use(home, "hour", { from, until: until < past.until ? until : past.until }).catch(noneThen)).rows);
   }
-  const read = rows.flatMap((row) => (usedIn(row) === null ? [] : [{ day: dayOf(row.from), hour: hourOf(row.from), kWh: usedIn(row) ?? 0 }]));
+  const read = rows.flatMap((row) => (usedIn(row) === null ? [] : [{ day: dayOf(row.from), hour: hourOf(row.from), hours: (row.to - row.from) / HOUR, kWh: usedIn(row) ?? 0 }]));
   const count = new Set(read.map((r) => r.day)).size;
   const [first, last] = [read[0], read.at(-1)];
   if (!first || !last) return `No readings by the hour${at} for ${periodText(past)}.`;
   const all = total(read.map((r) => r.kWh));
-  const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, kWh: total(read.filter((r) => r.hour === hour).map((r) => r.kWh)) }));
+  const hours = Array.from({ length: 24 }, (_, hour) => {
+    const own = read.filter((r) => r.hour === hour);
+    const kWh = total(own.map((r) => r.kWh));
+    // When the clocks change, 03 comes twice or not at all. A day can also be read in part.
+    const times = total(own.map((r) => r.hours));
+    return { hour, kWh, each: times ? kWh / times : null };
+  });
   const share = (from: number, until: number) => (all ? Math.round((total(hours.filter((h) => h.hour >= from && h.hour < until).map((h) => h.kWh)) / all) * 100) : 0);
   const [day, evening] = [share(7, 17), share(17, 22)];
-  const top = hours.toSorted((a, b) => b.kWh - a.kWh).slice(0, 3).map(({ hour }) => clock(hour));
+  const top = hours.toSorted((a, b) => (b.each ?? -1) - (a.each ?? -1)).slice(0, 3).map(({ hour }) => clock(hour));
   return [
     `Electricity use${at} by the hour, ${periodText({ from: first.day, until: addDays(last.day, 1) })}, ${count} days with readings: ${(all / count).toFixed(1)} kWh on an average day.`,
     `Most in the hours that begin at ${top.join(", ")}.`,
     `Shares: 7-17 ${day}%, 17-22 ${evening}%, night 22-7 ${100 - day - evening}%.`,
-    `Average kWh in the hour from: ${hours.map((h) => `${clock(h.hour)} ${(h.kWh / count).toFixed(2)}`).join(", ")}.`,
+    `Average kWh in the hour from: ${hours.map((h) => `${clock(h.hour)} ${h.each === null ? "-" : h.each.toFixed(2)}`).join(", ")}.`,
   ].join("\n");
 }
 

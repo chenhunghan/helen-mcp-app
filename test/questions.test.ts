@@ -84,6 +84,25 @@ describe("use", () => {
     }
   });
 
+  test("each hour's average is of the times it was there: 03 comes twice in October, and never on one day in March", async () => {
+    const each = (text: string) => new Map([...text.split("in the hour from: ")[1]!.matchAll(/(\d\d) (\d+\.\d\d|-)/g)].map((m) => [Number(m[1]), m[2]!]));
+    for (const [from, to, now] of [["2025-10-26", "2025-10-26", "2025-10-28T10:00:00Z"], ["2025-10-20", "2025-10-26", "2025-10-28T10:00:00Z"], ["2026-03-29", "2026-03-29", "2026-03-31T10:00:00Z"], ["2026-03-23", "2026-03-29", "2026-03-31T10:00:00Z"]] as const) {
+      const text = await say({ ask: "use", from, to, by: "hour" }, (helen) => void (helen.clock = Date.parse(now)));
+      const hours = Array.from({ length: 24 }, (_, hour) => between(from, to).filter((q) => q.hour === hour));
+      expect([...each(text)], from).toEqual(hours.map((own, hour) => [hour, own.length ? (used(own) / (own.length / 4)).toFixed(2) : "-"]));
+    }
+  });
+
+  test("an hour that wasn't read doesn't lower that hour's average", async () => {
+    const office = await Office.open();
+    // Sunday's meter was read only until noon
+    office.rewrite("resolution=hour", (row) => void (Date.parse(row.start) >= Date.parse("2026-03-15T10:00:00Z") && (row["electricity"] = null)));
+    const text = await office.say({ ask: "use", from: "2026-03-14", to: "2026-03-15", by: "hour" });
+    const saturday = (hour: number) => used(quartersOf("2026-03-14").filter((q) => q.hour === hour)).toFixed(2);
+    expect(text).toContain(`18 ${saturday(18)}, 19 ${saturday(19)}, 20 ${saturday(20)}, `);
+    expect(text).toMatch(/Most in the hours that begin at (17|18|19|20), (17|18|19|20), (17|18|19|20)\./);
+  });
+
   test("days without a reading are said, never counted as nothing used", async () => {
     const text = await say({ ask: "use", period: "last_7_days", by: "day" }, (helen) => {
       helen.unread = ["2026-03-12"];
