@@ -64,6 +64,20 @@ const kWh = (value: number): string => `${value.toFixed(Math.abs(value) < 99.95 
 const euros = (value: number): string => `€${value.toFixed(2)}`;
 const cents = (value: number): string => value.toFixed(2);
 
+const PARTLY = "Helen couldn't read all of its own systems, so a home or a contract may be missing here.";
+
+/** The home that's meant, and how an answer names it. When Helen's list isn't whole it could be another one, so that's said. */
+async function homeFor(place: string | undefined, contracts: Sources["contracts"], today: string): Promise<{ home: Home; at: string; partly: string[] }> {
+  const { contracts: all, incomplete } = await contracts();
+  const homes = homesOf(all, today);
+  try {
+    const home = homeOf(homes, today, place);
+    return { home, at: homes.length > 1 || incomplete ? ` at ${home.street}` : "", partly: incomplete ? [PARTLY] : [] };
+  } catch (err) {
+    throw incomplete && err instanceof Unclear ? new Unclear(`${err.message} ${PARTLY}`) : err;
+  }
+}
+
 // ── Use ─────────────────────────────────────────────
 
 /** What was measured in some days, or null for days without a reading */
@@ -130,13 +144,10 @@ async function use(q: UseQuestion, { helen, contracts }: Sources, today: string)
   const span = spanOf(q, today, "last_30_days");
   if (span.from >= today) throw new Unclear("That began today, and today's use can be read tomorrow at the earliest. Ask for the time before it.");
   const by = q.by ?? "total";
-  const { contracts: all } = await contracts();
-  const homes = homesOf(all, today);
-  const home = homeOf(homes, today, q.place);
-  const at = homes.length > 1 ? ` at ${home.street}` : "";
+  const { home, at, partly } = await homeFor(q.place, contracts, today);
 
   const past: Period = { from: span.from, until: span.until < today ? span.until : today };
-  if (by === "hour") return byHour(helen, home, at, past);
+  if (by === "hour") return [await byHour(helen, home, at, past), ...partly].join("\n");
   const long = daysIn(past) > MOST_DAYS;
   if (long && (by === "day" || by === "week" || by === "weekday" || !past.from.endsWith("-01") || !(past.until.endsWith("-01") || past.until === today))) {
     throw new Unclear(`That's too long to ask for by the day. Ask for at most ${MOST_DAYS} days, or for whole months with by set to month or year.`);
@@ -144,7 +155,7 @@ async function use(q: UseQuestion, { helen, contracts }: Sources, today: string)
   const read = long ? wholeMonths : days;
   const list = await read(helen, home, past);
   const sum = sumOf(list);
-  if (!sum) return nothing(home, at, past, today);
+  if (!sum) return [nothing(home, at, past, today), ...partly].join("\n");
 
   const lines = [`Electricity use${at}, ${periodText({ from: past.from, until: sum.until })}: ${amounts(sum)}.`];
   if (long && sum.until === today) lines.push("The newest month may not be complete yet.");
@@ -160,7 +171,7 @@ async function use(q: UseQuestion, { helen, contracts }: Sources, today: string)
   }
   if (by === "total") lines.push(...extremes(list));
   else lines.push(...grouped(list, by));
-  return lines.join("\n");
+  return [...lines, ...partly].join("\n");
 }
 
 function nothing(home: Home, at: string, past: Period, today: string): string {
@@ -265,10 +276,8 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, n
   const thisMonth = firstOfMonth(today);
   const until = span.until > thisMonth ? firstOfMonth(thisMonth, 1) : span.until;
   if (daysIn({ ...span, until }) > 36 * 31) throw new Unclear("Ask for at most three years at a time.");
-  const { contracts: all } = await contracts();
-  const homes = homesOf(all, today);
-  const home = homeOf(homes, today, q.place);
-  const at = homes.length > 1 ? ` at ${home.street}` : "";
+  const { home, at, partly } = await homeFor(q.place, contracts, today);
+  if (home.domain !== "electricity" && partly.length) throw new Unclear(`Helen's list has only the grid transfer${at}. ${PARTLY}`);
   if (home.domain !== "electricity") throw new Unclear(`Helen has only the grid transfer${at || " there"}, and another company sells the electricity. So Helen doesn't know what it cost. The prices for the transfer are in electricity_contract.`);
 
   // One month says little by itself
@@ -290,7 +299,7 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, n
       },
     ];
   });
-  if (!months.length) return `Helen has no costs${at} for ${periodText({ from: span.from, until })}.`;
+  if (!months.length) return [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`, ...partly].join("\n");
 
   const lines = [
     `Cost of electricity${at}, with VAT. Exchange prices are c/kWh without a margin: "yours" is at the times you used it, "average" is the whole month's.`,
@@ -300,7 +309,7 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts, n
   if (asked.length > 1) lines.push(`Together ${euros(total(asked.map((m) => m.energy + m.fees)))} for ${kWh(total(asked.map((m) => m.kWh)))}.`);
   lines.push(...againstExchange(asked, home, today));
   if (asked.at(-1)?.month === thisMonth) lines.push(await wholeMonth(helen, home, asked.at(-1), today, now));
-  lines.push("This is Helen's own calculation from your use, not the bill. Grid transfer (the grid company's fees and the electricity tax) is not included.");
+  lines.push("This is Helen's own calculation from your use, not the bill. Grid transfer (the grid company's fees and the electricity tax) is not included.", ...partly);
   return lines.join("\n");
 }
 
@@ -403,7 +412,7 @@ function describe(c: Contract, today: string): string[] {
 const PRICE = "electricity_spot_prices_vat";
 
 async function prices(hours: number, { helen, contracts, now }: Sources, today: string): Promise<string> {
-  const { contracts: all } = await contracts();
+  const { contracts: all, incomplete } = await contracts();
   const tomorrow = addDays(today, 1);
   const until = addDays(today, 2);
   const { rows } = await helen.exchangePrices({ from: today, until }).catch((err: unknown) => {
@@ -437,6 +446,7 @@ async function prices(hours: number, { helen, contracts, now }: Sources, today: 
     );
   }
   lines.push(...ownPrice(all, today));
+  if (incomplete) lines.push(PARTLY);
   return lines.join("\n");
 }
 

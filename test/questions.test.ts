@@ -179,6 +179,29 @@ describe("homes", () => {
     expect(await office.say({ ask: "cost" })).toMatch(/^unclear: Helen has only the grid transfer there, and another company sells the electricity/);
   });
 
+  test("a list that Helen couldn't read as a whole is said in each answer, with the street that it's for", async () => {
+    const partly = "Helen couldn't read all of its own systems, so a home or a contract may be missing here.";
+    const all = [...new FakeHelen().contracts, cottage()];
+    const asked = async (left: typeof all, question: Question) => {
+      const office = await Office.open((helen) => void (helen.contracts = all));
+      office.helen.instead = (url) => (url.pathname.endsWith("/list") ? { status: 200, type: "application/json", body: JSON.stringify({ contracts: left, failed_sources: ["x"] }) } : undefined);
+      return office.say(question);
+    };
+    // The other home is missing, so nobody was asked which one
+    const only = [all[3]!];
+    for (const question of [{ ask: "use", period: "last_month" }, { ask: "use", period: "last_7_days", by: "hour" }, { ask: "use", from: "2020-01-01", to: "2020-12-31" }, { ask: "cost" }] as const) {
+      const text = await asked(only, question);
+      expect(text).toContain(" at Rantapolku 9");
+      expect(text.endsWith(partly), text).toBe(true);
+    }
+    expect((await asked(only, { ask: "prices" })).endsWith(partly)).toBe(true);
+    // The contract for electricity is missing: nobody knows who sells it then
+    expect(await asked([all[2]!], { ask: "cost" })).toBe(`unclear: Helen's list has only the grid transfer at Olematontie 3 A 7. ${partly}`);
+    expect(await asked([], { ask: "use" })).toBe(`unclear: Helen's list has no contract for electricity in this account. ${partly}`);
+    expect(await asked(all, { ask: "cost" })).toBe(`unclear: There are several homes. Ask the user which one, and give it in place: Olematontie 3 A 7; Rantapolku 9. ${partly}`);
+    expect(await asked(only, { ask: "use", place: "Olematontie" })).toBe(`unclear: There's no such home. These are: Rantapolku 9. ${partly}`);
+  });
+
   test("an account without any is said", async () => {
     const office = await Office.open((helen) => void (helen.contracts = [cottage({ domain: "heat" })]));
     expect(await office.say({ ask: "use" })).toBe("unclear: Helen's list has no contract for electricity in this account.");
