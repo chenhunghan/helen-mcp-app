@@ -54,6 +54,24 @@ describe("this server's PIN", () => {
   });
 });
 
+describe("the encryption key", () => {
+  it("is asked for again after it couldn't be loaded, also by those who asked together", async () => {
+    let loads = 0;
+    const load = async () => {
+      if (++loads === 1) throw new Error("no answer");
+      return "ab".repeat(32);
+    };
+    vault = new Vault(storage, { pin: "1234", encryptionKey: load }, () => now);
+    const both = await Promise.allSettled([vault.checkPin("1234"), vault.putSignIn("t", tx())]);
+    expect(both.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await vault.checkPin("1234")).toEqual({ ok: true });
+    await vault.putSignIn("t", tx());
+    expect(await vault.getSignIn("t")).toEqual(tx());
+    // Once it's there, it's kept
+    expect(loads).toBe(2);
+  });
+});
+
 describe("the login for Helen", () => {
   it("is kept sealed, and once for each sign-in", async () => {
     await vault.putSignIn("t", tx());
