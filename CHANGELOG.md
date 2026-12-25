@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.4.0...helen-mcp-app-v0.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* a refusal counts as soon as it begins, also when the rest is lost ([#13](https://github.com/chenhunghan/helen-mcp-app/issues/13)) ([d5622cc](https://github.com/chenhunghan/helen-mcp-app/commit/d5622cc14ea07dfbad170f127e3a9dfb2404528b))
+
 ## [0.4.0](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.3.1...helen-mcp-app-v0.4.0) (2026-12-25)
 
 
