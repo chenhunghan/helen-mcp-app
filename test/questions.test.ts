@@ -130,18 +130,91 @@ describe("use", () => {
     expect(await say({ ask: "use", from: "2026-03-17" })).toMatch(/^unclear: That time hasn't been yet/);
   });
 
-  test("many years by whole months, with only the days there were", async () => {
+  test("many years, with only the days there were", async () => {
     const office = await Office.open();
     const years = await office.say({ ask: "use", from: "2023-01-01", by: "year" });
-    expect(office.helen.requests.at(-1)!.url.searchParams.get("resolution")).toBe("month");
-    expect(years).toContain(`1 Jan 2023 - 16 Mar 2026: ${rounded(kWh("2023-05-16", "2026-03-16"))}, ${(kWh("2023-05-16", "2026-03-16") / 1036).toFixed(1)} a day`);
+    const all = kWh("2023-05-16", "2026-03-16");
+    expect(years).toContain(`1 Jan 2023 - 16 Mar 2026: ${rounded(all)}, ${(all / 1036).toFixed(1)} a day`);
     expect(years).toContain("There are no readings before 16 May 2023.");
     expect(years).toContain(`2023: ${rounded(kWh("2023-05-16", "2023-12-31"))}, 11.0 a day`);
     expect(years).toMatch(/2026: .* \(75 days\)$/);
-    expect(years).toContain("The newest month may not be complete yet.");
-    expect(await office.say({ ask: "use", from: "2023-01-01", by: "day" })).toMatch(/^unclear: That's too long to ask for by the day/);
-    expect(await office.say({ ask: "use", from: "2023-01-15", by: "month" })).toMatch(/^unclear: That's too long/);
-    expect(await office.say({ ask: "use", period: "last_12_months", by: "day" })).toMatch(/^unclear: That would be 365 lines/);
+    expect(years).not.toContain("Not complete");
+    // A day of another year is said with its year
+    expect(await office.say({ ask: "use", from: "2023-01-01" })).toMatch(/Most in a day: \w{3} \d+ \w{3} 202[345], .*\. Least: \w{3} \d+ \w{3} 202[345], /);
+    // Any first and last day will do
+    expect(await office.say({ ask: "use", from: "2023-06-15", by: "month" })).toContain(`Jun 2023: ${rounded(kWh("2023-06-15", "2023-06-30"))}`);
+    expect(await office.say({ ask: "use", from: "2023-06-15", by: "weekday" })).toMatch(/Average kWh by the day of the week: Mon /);
+  });
+
+  test("years ago are asked for by the day too, in few requests, and at most ten years", async () => {
+    const office = await Office.open((helen) => void (helen.contracts = [contract({ id: 1, code: "K", name: "Kauan", starts: "2014-01-01", prices: [["Energia", 8, "snt/kWh"]] })]));
+    const asked = async (question: Question) => {
+      office.helen.requests = [];
+      const text = await office.say(question);
+      const times = office.helen.requests.filter((r) => r.url.pathname.endsWith("/electricity")).map(({ url }) => {
+        expect(url.searchParams.get("resolution")).toBe("day");
+        return ["start", "stop"].map((name) => dayOf(Date.parse(url.searchParams.get(name)!)));
+      });
+      return { text, times };
+    };
+    const ten = await asked({ ask: "use", from: "2016-03-17", by: "year" });
+    expect(ten.text).toContain(`17 Mar 2016 - 16 Mar 2026: ${rounded(kWh("2016-03-17", "2026-03-16"))}`);
+    expect(ten.times).toHaveLength(3);
+    // No day is left out or asked for twice, also when it's compared
+    const nine = await asked({ ask: "use", from: "2017-03-17", compare: "year_before" });
+    expect(nine.text).toContain(`Compared with 17 Mar 2016 - 16 Mar 2025: ${rounded(kWh("2016-03-17", "2025-03-16"))}`);
+    for (const { times } of [ten, nine]) {
+      expect(times[0]![0]).toBe("2016-03-17");
+      expect(times.at(-1)![1]).toBe(TODAY);
+      times.forEach(([from, until], i) => {
+        expect((Date.parse(until!) - Date.parse(from!)) / 86_400_000).toBeLessThanOrEqual(1400);
+        if (i) expect(from).toBe(times[i - 1]![1]);
+      });
+    }
+    for (const question of [{ ask: "use", from: "2015-01-01" }, { ask: "use", from: "2016-03-17", compare: "year_before" }, { ask: "use", from: "2020-01-01", compare: "before" }] as const) {
+      expect(await asked(question)).toEqual({ text: expect.stringMatching(/^unclear: Ask for at most ten years at a time/), times: [] });
+    }
+    // Nor is Helen asked for what would be too many lines
+    expect(await asked({ ask: "use", from: "2017-01-01", by: "week" })).toEqual({ text: expect.stringMatching(/^unclear: That would be 482 lines/), times: [] });
+    expect(await asked({ ask: "use", period: "last_12_months", by: "day" })).toEqual({ text: expect.stringMatching(/^unclear: That would be 365 lines/), times: [] });
+  });
+
+  test("over years too, days without a reading are said, and don't lower the average", async () => {
+    const july = Array.from({ length: 20 }, (_, i) => addDays("2025-07-05", i));
+    const office = await Office.open((helen) => {
+      helen.clock = Date.parse("2026-03-02T10:00:00Z");
+      helen.delay = 4;
+      helen.unread = july;
+    });
+    const text = await office.say({ ask: "use", from: "2023-12-01", to: "2026-02-28", by: "month" });
+    expect(text).toContain("Not complete: the newest reading is from Thu 26 Feb.");
+    expect(text).toContain("20 days in between have no reading and aren't counted");
+    const read = kWh("2025-07-01", "2025-07-31") - kWh("2025-07-05", "2025-07-24");
+    expect(text).toMatch(new RegExp(`Jul 2025: ${rounded(read)}, ${(read / 11).toFixed(1)} a day, .* \\(11 days\\)`));
+  });
+
+  test("years compared with the same days a year earlier, or with as many days before them", async () => {
+    const office = await Office.open();
+    // Until 16 March, not until the month's end
+    const earlier = kWh("2023-05-16", "2025-03-16");
+    const text = await office.say({ ask: "use", from: "2024-01-01", compare: "year_before" });
+    expect(text).toContain(`Compared with 1 Jan 2023 - 16 Mar 2025: ${rounded(earlier)}, ${(earlier / 671).toFixed(1)} a day`);
+    expect(text).toContain(`Now it's ${Math.round((kWh("2024-01-01", "2026-03-16") / 806 / (earlier / 671) - 1) * 100)}% more a day.`);
+    expect(await office.say({ ask: "use", from: "2023-10-01", compare: "before" })).toContain(`Compared with 16 Apr 2021 - 30 Sep 2023: ${rounded(kWh("2023-05-16", "2023-09-30"))}`);
+  });
+
+  test("what's compared is asked for once when the two times touch, and alone when they don't", async () => {
+    const office = await Office.open();
+    const reads = async (question: Question) => {
+      office.helen.requests = [];
+      await office.say(question);
+      return office.paths.filter((p) => p.endsWith("/electricity")).length;
+    };
+    expect(await reads({ ask: "use", period: "last_month", compare: "before" })).toBe(1);
+    expect(await reads({ ask: "use", period: "last_12_months", compare: "year_before" })).toBe(1);
+    // Eleven months that nobody asked about lie between these
+    expect(await reads({ ask: "use", period: "last_month", compare: "year_before" })).toBe(2);
+    expect(await reads({ ask: "use", period: "this_month", compare: "before" })).toBe(2);
   });
 });
 

@@ -48,7 +48,8 @@ Step 1 can fail: in December 2026 people wrote that [signing in times out](https
 - `channel` is `oh` for people. `osv` is for grid transfer without Helen's electricity, `yh` for companies (app, cli).
 - `start` and `stop` are Finnish midnights in UTC. By the month, both are the first of a month (app, seen).
 - Use comes about a day late (seen), sometimes more (cli). Until then it's null. A later answer can correct an earlier one (cli).
-- Quarters add up to the day (seen). How long a time Helen answers by the day is a guess: the program asks at most 800 days.
+- Quarters add up to the day (seen). By the hour, ten years in one question worked with `oh` (cli). The program asks for at most 1400 days in one, by the day: see `osv` below.
+- A time that begins before the first contract is answered from the contract on (cli).
 - 403 with the type `/problems/chart-data/no-relevant-contract` only means that there was no contract in that time (cli).
 - With `osv`, more than 1461 days in one question gives status 200, only nulls, and `missing_series` (cli, once).
 

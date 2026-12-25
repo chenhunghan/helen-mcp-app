@@ -38,8 +38,10 @@ export interface Sources {
 
 /** More rows than this are no answer to read */
 const MOST_LINES = 62;
-/** By the day, about two years. Longer times are asked for by the month. */
-const MOST_DAYS = 800;
+/** In one request, by the day. From four years on, Helen can leave out a grid's readings without saying so. */
+const MOST_DAYS = 1400;
+/** What's read for one question, the time to compare with included */
+const MOST_READ = 10 * 366;
 /** By the hour, a season, and a month in one request */
 const MOST_HOUR_DAYS = 100;
 const HOUR_DAYS = 31;
@@ -89,23 +91,17 @@ interface Piece extends Period {
 
 const usedIn = ({ values }: Row): number | null => values["electricity"] ?? values["electricity_transfer"] ?? null;
 
-async function days(helen: Sources["helen"], home: Home, period: Period): Promise<Piece[]> {
-  const { rows } = await helen.use(home, "day", period).catch(noneThen);
-  return rows.map((row) => piece(row, dayOf(row.from), dayOf(row.to)));
+/** Always by the day, also for years: a month's own row doesn't say which of its days were read. */
+async function days(helen: Sources["helen"], home: Home, { from, until }: Period): Promise<Piece[]> {
+  const list: Piece[] = [];
+  for (let first = from; first < until; first = addDays(first, MOST_DAYS)) {
+    const next = addDays(first, MOST_DAYS);
+    const { rows } = await helen.use(home, "day", { from: first, until: next < until ? next : until }).catch(noneThen);
+    list.push(...rows.map((row) => ({ from: dayOf(row.from), until: dayOf(row.to), kWh: usedIn(row), outside: row.values["ambient_temperature"] ?? null })));
+  }
+  return list;
 }
 
-/** From the first of a month to the first of another, or to today. A month's row doesn't say which of its days were read. */
-async function wholeMonths(helen: Sources["helen"], home: Home, { from, until }: Period): Promise<Piece[]> {
-  const { rows } = await helen.use(home, "month", { from, until: until.endsWith("-01") ? until : firstOfMonth(until, 1) }).catch(noneThen);
-  const began = firstDayOf(home);
-  return rows.map((row, i) => {
-    const [first, end] = [dayOf(row.from), dayOf(row.to)];
-    const begins = began > first && began < end && rows.slice(0, i).every((r) => usedIn(r) === null);
-    return piece(row, begins ? began : first, end > until ? until : end);
-  });
-}
-
-const piece = (row: Row, from: string, until: string): Piece => ({ from, until, kWh: usedIn(row), outside: row.values["ambient_temperature"] ?? null });
 const firstDayOf = (home: Home): string => home.contracts.map((c) => c.starts ?? "").sort()[0] ?? "";
 
 /** Before the first contract, or after the last one, there's nothing to read. */
@@ -137,6 +133,8 @@ function sumOf(list: readonly Piece[]): Sum | null {
   };
 }
 
+/** "Tue 17 Mar", with the year when it's another one than now */
+const lately = (day: string, today: string): string => (yearOf(day) === yearOf(today) ? weekdayText(day) : `${weekdayText(day)} ${day.slice(0, 4)}`);
 const perDay = (s: Sum): number => s.kWh / s.days;
 const amounts = (s: Sum): string => `${kWh(s.kWh)}${s.days > 1 ? `, ${perDay(s).toFixed(1)} a day` : ""}${s.outside === null ? "" : `, ${s.outside.toFixed(1)} °C`}`;
 
@@ -148,18 +146,18 @@ async function use(q: UseQuestion, { helen, contracts }: Sources, today: string)
 
   const past: Period = { from: span.from, until: span.until < today ? span.until : today };
   if (by === "hour") return [await byHour(helen, home, at, past), ...partly].join("\n");
-  const long = daysIn(past) > MOST_DAYS;
-  if (long && (by === "day" || by === "week" || by === "weekday" || !past.from.endsWith("-01") || !(past.until.endsWith("-01") || past.until === today))) {
-    throw new Unclear(`That's too long to ask for by the day. Ask for at most ${MOST_DAYS} days, or for whole months with by set to month or year.`);
-  }
-  const read = long ? wholeMonths : days;
-  const list = await read(helen, home, past);
+  const before = q.compare && earlier({ ...span, until: past.until }, q.compare);
+  if (daysIn({ from: before?.from ?? past.from, until: past.until }) > MOST_READ) throw new Unclear("Ask for at most ten years at a time, the time to compare with included.");
+  if (by !== "total" && by !== "weekday") fewEnough(past, by);
+  // One request for both times when nothing lies between them
+  const together = before !== undefined && before.until >= past.from;
+  const all = await days(helen, home, together ? { ...past, from: before.from } : past);
+  const list = all.filter((p) => p.from >= past.from);
   const sum = sumOf(list);
   if (!sum) return [nothing(home, at, past, today), ...partly].join("\n");
 
   const lines = [`Electricity use${at}, ${periodText({ from: past.from, until: sum.until })}: ${amounts(sum)}.`];
-  if (long && sum.until === today) lines.push("The newest month may not be complete yet.");
-  else if (sum.until < span.until) lines.push(`Not complete: the newest reading is from ${weekdayText(addDays(sum.until, -1))}.`);
+  if (sum.until < span.until) lines.push(`Not complete: the newest reading is from ${lately(addDays(sum.until, -1), today)}.`);
   if (sum.from > past.from) lines.push(`There are no readings before ${dayText(sum.from)}.`);
   const gaps = daysIn(sum) - sum.days;
   if (sum.outside !== null) lines[0] += " The temperature is the average outside.";
@@ -167,9 +165,10 @@ async function use(q: UseQuestion, { helen, contracts }: Sources, today: string)
 
   if (q.compare) {
     const other = earlier({ ...span, until: sum.until }, q.compare);
-    lines.push(difference(sum, sumOf(await read(helen, home, other)), other));
+    const then = together ? all.filter((p) => p.from >= other.from && p.from < other.until) : await days(helen, home, other);
+    lines.push(difference(sum, sumOf(then), other));
   }
-  if (by === "total") lines.push(...extremes(list));
+  if (by === "total") lines.push(...extremes(list, today));
   else lines.push(...grouped(list, by));
   return [...lines, ...partly].join("\n");
 }
@@ -188,22 +187,33 @@ function difference(sum: Sum, before: Sum | null, asked: Period): string {
   return `Compared with ${periodText(asked)}: ${amounts(before)}.${how}${short}`;
 }
 
-function extremes(list: readonly Piece[]): string[] {
+function extremes(list: readonly Piece[], today: string): string[] {
   const read = list.flatMap((p) => (p.kWh === null || daysIn(p) > 1 ? [] : [{ day: p.from, kWh: p.kWh }]));
   if (read.length < 3) return [];
   const sorted = read.toSorted((a, b) => b.kWh - a.kWh);
-  const say = (p: { day: string; kWh: number } | undefined) => p && `${weekdayText(p.day)}, ${kWh(p.kWh)}`;
+  const say = (p: { day: string; kWh: number } | undefined) => p && `${lately(p.day, today)}, ${kWh(p.kWh)}`;
   return [`Most in a day: ${say(sorted[0])}. Least: ${say(sorted.at(-1))}.`];
 }
 
-function grouped(list: readonly Piece[], by: Exclude<(typeof GROUPS)[number], "total" | "hour">): string[] {
-  const keys = { day: (d: string) => d, week: mondayOf, month: (d: string) => firstOfMonth(d), year: yearOf, weekday: (d: string) => String(weekdayOf(d)) };
+type Line = "day" | "week" | "month" | "year";
+/** Where a line's days begin, and where the next line's do */
+const BEGINS = { day: (d: string) => d, week: mondayOf, month: (d: string) => firstOfMonth(d), year: yearOf };
+const NEXT = { day: (d: string) => addDays(d, 1), week: (d: string) => addDays(d, 7), month: (d: string) => firstOfMonth(d, 1), year: (d: string) => firstOfMonth(d, 12) };
+
+/** Before Helen is asked: an answer with too many lines would be for nothing. */
+function fewEnough({ from, until }: Period, by: Line): void {
+  let lines = 0;
+  for (let first = BEGINS[by](from); first < until; first = NEXT[by](first)) lines++;
+  if (lines > MOST_LINES) throw new Unclear(`That would be ${lines} lines. Ask for a shorter time, or by ${by === "day" ? "week or month" : "month or year"}.`);
+}
+
+function grouped(list: readonly Piece[], by: Line | "weekday"): string[] {
+  const keys = { ...BEGINS, weekday: (d: string) => String(weekdayOf(d)) };
   const groups = new Map<string, Piece[]>();
   for (const piece of list) {
     const key = keys[by](piece.from);
     groups.set(key, [...(groups.get(key) ?? []), piece]);
   }
-  if (groups.size > MOST_LINES) throw new Unclear(`That would be ${groups.size} lines. Ask for a shorter time, or by ${by === "day" ? "week or month" : "month or year"}.`);
   if (by === "weekday") {
     const each = WEEKDAYS.flatMap((name, i) => {
       const sum = sumOf(groups.get(String(i)) ?? []);
@@ -212,7 +222,6 @@ function grouped(list: readonly Piece[], by: Exclude<(typeof GROUPS)[number], "t
     return [`Average kWh by the day of the week: ${each.join(", ")}.`];
   }
   const names = { day: weekdayText, week: (d: string) => `Week from ${dayText(d)}`, month: monthText, year: (d: string) => d.slice(0, 4) };
-  const next = { day: (d: string) => addDays(d, 1), week: (d: string) => addDays(d, 7), month: (d: string) => firstOfMonth(d, 1), year: (d: string) => firstOfMonth(d, 12) };
   const read = [...groups].map(([key, own]) => ({ key, sum: sumOf(own) }));
   // What wasn't read yet, or before the first contract, was mentioned already
   const shown = read.slice(
@@ -220,7 +229,7 @@ function grouped(list: readonly Piece[], by: Exclude<(typeof GROUPS)[number], "t
     read.findLastIndex((g) => g.sum) + 1,
   );
   return shown.map(({ key, sum }) => {
-    const part = sum && sum.days < daysIn({ from: key, until: next[by](key) }) ? ` (${sum.days} days)` : "";
+    const part = sum && sum.days < daysIn({ from: key, until: NEXT[by](key) }) ? ` (${sum.days} days)` : "";
     return `${names[by](key)}: ${sum ? amounts(sum) + part : "no reading"}`;
   });
 }
