@@ -75,6 +75,8 @@ export interface SessionOptions {
   heard?: (heard: Heard) => void;
   /** Called with what to save whenever Helen gives something new. Each renewal ends the one before it. */
   keep?: (saved: Saved) => Promise<void>;
+  /** When Helen last answered, shared with the sessions before this one */
+  last?: { at: number };
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -253,7 +255,7 @@ export class Session {
     // The password, the codes and the cookies go to Helen, and nowhere else
     if (![LOGIN, SITE, API].includes(url.origin)) throw new HelenError("extra-step", "Helen led to another site, which this program doesn't open. Sign in once with your browser and see what it asks.");
     if (++this.#requests > MAX_REQUESTS) throw new HelenError("unexpected", "That took too many requests.");
-    if (this.#requests > 1 && !atOnce) await (this.#o.wait ?? pause)(PAUSE_MS);
+    if (!atOnce && (this.#requests > 1 || this.#now() - (this.#o.last?.at ?? -Infinity) < PAUSE_MS)) await (this.#o.wait ?? pause)(PAUSE_MS);
     const cookie = this.#jar.header(url, this.#now());
     const began = this.#now();
     const heard = (rest: Pick<Heard, "reply" | "failure" | "sets">) => this.#o.heard?.({ step, redirected, method, url, ms: this.#now() - began, ...rest });
@@ -263,6 +265,8 @@ export class Session {
     } catch (err) {
       heard({ failure: err instanceof NoAnswer ? err : new NoAnswer("nothing", false), sets: [] });
       throw new HelenError("no-answer", "Helen didn't answer.");
+    } finally {
+      if (this.#o.last) this.#o.last.at = this.#now();
     }
     const sets = this.#jar.take(url, reply.setCookies, this.#now());
     heard({ reply, sets });

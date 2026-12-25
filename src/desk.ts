@@ -37,6 +37,9 @@ export class Desk {
   /** In memory only, and gone with the login they belong to */
   private contracts: { login: string; until: number; found: Contracts } | undefined;
 
+  /** In memory only: it's for a second */
+  private last = { at: -Infinity };
+
   constructor(private o: DeskOptions) {}
 
   ask(question: Question): Promise<Answer<string>> {
@@ -112,7 +115,7 @@ export class Desk {
 
   private session(saved: Saved | undefined, keep: (saved: Saved) => Promise<void>): Session {
     const { send, userAgent, wait, now } = this.o;
-    return new Session({ send, userAgent, keep, ...(saved && { saved }), ...(wait && { wait }), ...(now && { now }) });
+    return new Session({ send, userAgent, keep, last: this.last, ...(saved && { saved }), ...(wait && { wait }), ...(now && { now }) });
   }
 
   private sources(session: Session, login: string) {

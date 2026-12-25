@@ -327,6 +327,22 @@ describe("a refusal", () => {
   });
 });
 
+test("the first request of a question waits too, when Helen has only just answered another", async () => {
+  const office = await Office.open();
+  const waits: number[] = [];
+  const { wait } = office.helen;
+  office.helen.wait = async (ms) => (waits.push(ms), wait(ms));
+  office.restart();
+  await problem(office);
+  const first = waits.length;
+  await problem(office);
+  // Its contracts are known by now, so it's one request
+  expect(waits.length).toBe(first + 1);
+  office.helen.clock += 60_000;
+  await problem(office);
+  expect(waits.length).toBe(first + 1);
+});
+
 test("60 questions an hour, more than anyone asks", async () => {
   const office = await Office.open();
   for (let i = 0; i < 60; i++) await office.desk.ask({ ask: "contract" });
