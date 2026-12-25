@@ -296,25 +296,30 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
   // By the day, to know which days those costs are for
   const read = costs.length ? (await days(helen, home, { from, until: until < today ? until : today })).filter((p) => p.kWh !== null) : [];
   const months = costs.flatMap((row): Month[] => {
-    const energy = row.values["electricity_energy_cost_vat"] ?? null;
-    if (energy === null) return [];
     const month = dayOf(row.from);
+    const energy = row.values["electricity_energy_cost_vat"] ?? null;
+    const own = read.filter((p) => firstOfMonth(p.from) === month);
+    // Helen may give 0 for a month without a reading: that's no cost either
+    if (energy === null || (energy === 0 && !own.length)) return [];
     return [
       {
         month,
         energy,
         fees: row.values["electricity_energy_fixed_cost_vat"] ?? 0,
-        kWh: total(read.filter((p) => firstOfMonth(p.from) === month).map((p) => p.kWh ?? 0)),
+        kWh: total(own.map((p) => p.kWh ?? 0)),
         exchange: row.values["purchased_electricity_spot_prices_vat"] ?? null,
         average: row.values["electricity_spot_prices_vat"] ?? null,
       },
     ];
   });
-  if (!months.length) return [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`, ...partly].join("\n");
+  const waits = until > thisMonth && stretches({ from: thisMonth, until: addDays(today, 1) }, sold).length > 0 && !months.some((m) => m.month === thisMonth);
+  const absent = waits ? [`${monthText(thisMonth)}${at}: nothing yet. A day can usually be read the next day, sometimes later.`] : [];
+  if (!months.length) return [...(waits ? absent : [`Helen has no costs${at} for ${periodText({ from: span.from, until })}.`]), ...partly].join("\n");
 
   const lines = [
     `Cost of electricity${at}, with VAT. Exchange prices are c/kWh without a margin: "yours" is at the times you used it, "average" is the whole month's.`,
     ...months.map(costLine(thisMonth)),
+    ...absent,
   ];
   const asked = months.filter((m) => m.month >= span.from);
   if (asked.length > 1) lines.push(`Together ${euros(total(asked.map((m) => m.energy + m.fees)))} for ${kWh(total(asked.map((m) => m.kWh)))}.`);
