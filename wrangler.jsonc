@@ -10,7 +10,10 @@
   "rules": [{ "type": "Text", "globs": ["**/*.yml"], "fallthrough": true }],
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  // Stored in the EU (src/env.ts), and that's also where the requests to Helen leave from
+  // Requests to Helen leave from Finland, as its customers' do: this runs the fetch
+  // handler near Google's Hamina region, which Cloudflare serves from Helsinki
+  "placement": { "mode": "targeted", "region": "gcp:europe-north1" },
+  // Stored in the EU (src/env.ts)
   "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "HelenVault" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HelenVault"] }],
   // The OAuth provider's clients and grants. No id: Cloudflare creates the

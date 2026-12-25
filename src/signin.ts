@@ -9,6 +9,7 @@ import { readCookie, setCookie } from "./cookies.ts";
 import { Sealer, ipNetwork, randomId } from "./crypto.ts";
 import { encryptionKey, pinIsDigits, vaultOf, type Env } from "./env.ts";
 import { TICK, ask, escapeHtml, field, page, pinField, takesLong, type PageOptions } from "./html.ts";
+import { visit } from "./relay.ts";
 import { checkSignInLink } from "./signin-link.ts";
 import { LIMITS, type PinResult, type SignInFailure, type SignInTransaction } from "./vault.ts";
 import { pageLanguage, wordsIn, type PageLanguage, type Words } from "./words.ts";
@@ -136,7 +137,7 @@ async function signInStep(v: View, request: Request, form: FormData, id: string,
   // Each form is good for one sign-in
   if (Number(form.get("try")) !== (tx.tries ?? 0)) return render(v, id, tx, failure(w, tx.failed), { username });
   if (!username || !password) return render(v, id, tx, { text: w.typeBoth, wrong: true }, { username });
-  const answer = await vault.signIn(id, tx.tries ?? 0, { username, password });
+  const answer = await visit(env, (v, relay) => v.signIn(id, tx.tries ?? 0, { username, password }, relay));
   if (answer.ok) return finish(v, id, tx, true);
   // Finished or deleted meanwhile
   const current = await vault.getSignIn(id);

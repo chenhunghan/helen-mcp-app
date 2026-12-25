@@ -30,6 +30,10 @@ own copy. Copies on a computer are updated by hand.
   memory for ten minutes. Nothing is logged: Cloudflare's logs are off
   (`wrangler.jsonc`), and the local command silences its libraries.
 
+On Cloudflare this is stored in the EU. The requests to Helen, with the login,
+leave from Cloudflare's data center in Helsinki, as far as Cloudflare keeps to
+it. They and the answers pass through memory there, and aren't kept.
+
 ## What protects it
 
 - **Only known addresses.** The password goes only to `https://login.helen.fi`,

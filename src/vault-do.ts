@@ -8,8 +8,8 @@ import pkg from "../package.json" with { type: "json" };
 import { randomKeyHex } from "./crypto.ts";
 import { Desk } from "./desk.ts";
 import { encryptionKey, type Env } from "./env.ts";
-import { fetchOnce } from "./fetch-once.ts";
 import type { Question } from "./questions.ts";
+import { relayed, through, type Relay } from "./relay.ts";
 import { Vault, type SignInTransaction } from "./vault.ts";
 
 /** Says what it is, and nothing about whose it is */
@@ -22,7 +22,7 @@ export class HelenVault extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.vault = new Vault(ctx.storage, { pin: env.OWNER_PIN, encryptionKey: () => encryptionKey(env) });
-    this.desk = new Desk({ vault: this.vault, send: env.LOCAL?.send ?? fetchOnce, userAgent: USER_AGENT });
+    this.desk = new Desk({ vault: this.vault, send: env.LOCAL?.send ?? relayed, userAgent: USER_AGENT });
   }
 
   /** Only called on the "keyring" instance. */
@@ -36,11 +36,11 @@ export class HelenVault extends DurableObject<Env> {
     return key;
   }
 
-  ask(question: Question) {
-    return this.desk.ask(question);
+  ask(question: Question, relay?: Relay) {
+    return through(relay, () => this.desk.ask(question));
   }
-  signIn(tx: string, tries: number, person: { username: string; password: string }) {
-    return this.desk.signIn(tx, tries, person);
+  signIn(tx: string, tries: number, person: { username: string; password: string }, relay?: Relay) {
+    return through(relay, () => this.desk.signIn(tx, tries, person));
   }
   forgetLogin() {
     return this.desk.forget();
