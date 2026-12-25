@@ -285,22 +285,26 @@ async function cost(q: Extract<Question, { ask: "cost" }>, { helen, contracts }:
   const thisMonth = firstOfMonth(today);
   const until = span.until > thisMonth ? firstOfMonth(thisMonth, 1) : span.until;
   if (daysIn({ ...span, until }) > 36 * 31) throw new Unclear("Ask for at most three years at a time.");
-  const { home, at, partly } = await homeFor(q.place, contracts, today);
-  if (home.domain !== "electricity" && partly.length) throw new Unclear(`Helen's list has only the grid transfer${at}. ${PARTLY}`);
-  if (home.domain !== "electricity") throw new Unclear(`Helen has only the grid transfer${at || " there"}, and another company sells the electricity. So Helen doesn't know what it cost. The prices for the transfer are in electricity_contract.`);
+  const { home: found, at, partly } = await homeFor(q.place, contracts, today);
+  // By the time that was asked for: Helen can have sold the electricity until another company did
+  const sold = (day: string) => found.contracts.some((c) => c.domain === "electricity" && runs(c, day));
+  if (found.domain !== "electricity" && !stretches({ from: span.from, until: until <= today ? until : addDays(today, 1) }, sold).length) {
+    if (partly.length) throw new Unclear(`Helen's list has only the grid transfer${at}. ${PARTLY}`);
+    throw new Unclear(`Helen has only the grid transfer${at || " there"}, and another company sells the electricity. So Helen doesn't know what it cost. The prices for the transfer are in electricity_contract.`);
+  }
+  const home: Home = { ...found, domain: "electricity" };
 
   // One month says little by itself
   const from = until === firstOfMonth(span.from, 1) ? firstOfMonth(span.from, -1) : span.from;
   const costs = (await helen.costs(home, "month", { from, until }).catch(noneThen)).rows;
-  const sold = (day: string) => home.contracts.some((c) => c.domain === "electricity" && runs(c, day));
-  // By the day, to know which days those costs are for
-  const read = costs.length ? (await days(helen, home, { from, until: until < today ? until : today })).filter((p) => p.kWh !== null) : [];
+  // By the day, to know which days those costs are for, and to leave out what another company sold
+  const read = costs.length ? (await days(helen, home, { from, until: until < today ? until : today })).filter((p) => p.kWh !== null && sold(p.from)) : [];
   const months = costs.flatMap((row): Month[] => {
     const month = dayOf(row.from);
     const energy = row.values["electricity_energy_cost_vat"] ?? null;
     const own = read.filter((p) => firstOfMonth(p.from) === month);
     // Helen may give 0 for a month without a reading: that's no cost either
-    if (energy === null || (energy === 0 && !own.length)) return [];
+    if (energy === null || (energy === 0 && !own.length) || !stretches({ from: month, until: dayOf(row.to) }, sold).length) return [];
     return [
       {
         month,

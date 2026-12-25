@@ -46,6 +46,7 @@ Step 1 can fail: in December 2026 people wrote that [signing in times out](https
 
 - `resolution` is `quarter`, `day` or `month` (seen), or `hour` (cli). For costs, `month` is the one seen.
 - `channel` is `oh` for people. `osv` is for grid transfer without Helen's electricity, `yh` for companies (app, cli).
+- After another company has taken over the electricity, costs for the time before are asked for with `oh`. That Helen still answers then is a guess. Use is asked for with `osv` for such a home, also for the time when Helen sold the electricity, and nobody has tried that.
 - `start` and `stop` are Finnish midnights in UTC. By the month, both are the first of a month (app, seen).
 - Use comes about a day late (seen), sometimes more (cli). Until then it's null. A later answer can correct an earlier one (cli).
 - Quarters add up to the day (seen). By the hour, ten years in one question worked with `oh` (cli). The program asks for at most 1400 days in one, by the day: see `osv` below.

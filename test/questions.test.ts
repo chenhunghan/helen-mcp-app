@@ -275,6 +275,32 @@ describe("homes", () => {
     expect(await asked(only, { ask: "use", place: "Olematontie" })).toBe(`unclear: There's no such home. These are: Rantapolku 9. ${partly}`);
   });
 
+  test("costs are told for the time when Helen sold the electricity, also after another company took over", async () => {
+    const ended = (day: string) => (helen: FakeHelen) => void (helen.contracts = [contract({ id: 1, code: "P", name: "Perussähkö", starts: "2023-05-16", ends: day, prices: [["Perusmaksu", 4.95, "€/kk"], ["Energia", 9.11, "snt/kWh"]] }), helen.contracts[2]!]);
+    const cost = (question: Omit<Extract<Question, { ask: "cost" }>, "ask">, day = "2025-07-01") => say({ ask: "cost", ...question }, ended(day));
+    const half = await cost({ from: "2025-01", to: "2025-06" });
+    expect(half).toMatch(new RegExp(`\\nTogether €[\\d.]+ for ${rounded(kWh("2025-01-01", "2025-06-30"))}\\.\\n`));
+    // What another company sold is in no line and in no sum
+    const year = await cost({ period: "last_year" });
+    expect(year.match(/^\w{3} 2025: €/gm)).toHaveLength(6);
+    expect(/Together .*/.exec(year)).toEqual(/Together .*/.exec(half));
+    // Not even when it began in the middle of a month
+    const middle = await cost({ from: "2025-05", to: "2025-06" }, "2025-06-15");
+    expect(middle).toMatch(new RegExp(`\\nJun 2025: .*\\(${rounded(kWh("2025-06-01", "2025-06-14"))} at 9\\.11 c\\)`));
+    expect(middle).not.toContain("Not complete");
+    // It's asked for as Helen's own electricity
+    const office = await Office.open(ended("2025-07-01"));
+    await office.say({ ask: "cost", period: "last_year" });
+    expect(office.helen.requests.slice(1).map((r) => r.url.searchParams.get("channel"))).toEqual(["oh", "oh"]);
+    // Whatever Helen gives for the time after it isn't its own
+    office.rewrite("/electricity-costs?", (row) => void (Date.parse(row.start) >= startOf("2025-07-01") && (row["electricity_energy_cost_vat"] = 9)));
+    expect(await office.say({ ask: "cost", period: "last_year" })).toBe(year);
+    // Since then nobody here knows
+    for (const question of [{}, { period: "last_month" }, { from: "2025-07", to: "2025-12" }] as const) expect(await cost(question)).toMatch(/^unclear: Helen has only the grid transfer there, and another company sells the electricity/);
+    // This month too, if it was Helen's until the 5th
+    expect(await cost({}, "2026-03-06")).toMatch(new RegExp(`\\nMar 2026 so far: .*\\(${rounded(kWh("2026-03-01", "2026-03-05"))} at 9\\.11 c\\)`));
+  });
+
   test("an account without any is said", async () => {
     const office = await Office.open((helen) => void (helen.contracts = [cottage({ domain: "heat" })]));
     expect(await office.say({ ask: "use" })).toBe("unclear: Helen's list has no contract for electricity in this account.");
