@@ -1,6 +1,6 @@
 {
   "name": "helen-mcp-app",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "MCP server for your own electricity at Helen in Finland: ask Claude, ChatGPT or another AI assistant about your use, costs, contract and spot prices. Runs on your own computer or your own Cloudflare Worker. Unofficial, not connected to Helen.",
   "keywords": [
