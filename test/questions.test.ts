@@ -481,7 +481,9 @@ describe("costs", () => {
       const ends = ten("2025-03-21", "2026-03-21");
       ends.attributes.contract_renewal = { contract_id: 2, name: "Uusi", start_date: "2026-03-21T00:00:00", end_date: null, old_contract_end_date: "2026-03-21T00:00:00" };
       expect(await estimate([ends])).toContain(`Estimate for all of Mar 2026: ${about("2026-03-01", "2026-03-16", 31)}`);
-      // Also once that one is in the list itself, and has ended
+      // Also from the day it begins, for as long as it isn't in the list itself
+      expect(await estimate([ends], "2026-03-24T10:20:00Z")).toMatch(/^Estimate for all of Mar 2026: .*the 23 that were read/);
+      // And once it is, and has ended
       const next = ten("2026-03-21", "2026-03-26", [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]]);
       expect(await estimate([ends, next])).toMatch(/^Estimate for 1-25 Mar 2026, when/);
     });
@@ -489,6 +491,9 @@ describe("costs", () => {
     test("says it when the fee isn't known", async () => {
       expect(await estimate([ten("2024-01-01", undefined, [["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+ without monthly fees, if/);
       expect(await estimate([ten("2024-01-01", undefined, [["Perusmaksu", 0, "€/kk"], ["Energia", 10, "snt/kWh"]])])).toMatch(/^Estimate for all of Mar 2026: about €\d+, if/);
+      // Also when only one of two contracts has none
+      const two = await estimate([ten("2024-01-01", "2026-03-11"), ten("2026-03-11", undefined, [["Energia", 10, "snt/kWh"]])]);
+      expect(two).toMatch(/^Estimate for all of Mar 2026: about €\d+ without one contract's monthly fees, if/);
     });
 
     test("is right on the days around the change to summer time, and late in the evening", async () => {

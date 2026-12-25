@@ -400,10 +400,12 @@ function againstExchange(months: readonly Month[], home: Home, today: string): s
   return lines;
 }
 
-/** The contracts for the electricity itself. Today's goes on when another is named to follow it that isn't in the list yet. */
+/** The contracts for the electricity itself. Today's, or one that ended this month, goes on when another is named to follow it that isn't in the list yet. */
 function salesOf(home: Home, today: string): Contract[] {
   const all = home.contracts.filter((c) => c.domain === "electricity");
-  return all.map((c) => (c.next && runs(c, today) && !all.some((other) => (other.starts ?? "") > today) ? { ...c, ends: undefined } : c));
+  const lately = (c: Contract) => (c.starts ?? "") <= today && (c.ends ?? today) >= firstOfMonth(today);
+  const listed = (c: Contract) => all.some((other) => (other.starts ?? "") > today || (c.ends !== undefined && (other.starts ?? "") >= c.ends));
+  return all.map((c) => (c.next && lately(c) && !listed(c) ? { ...c, ends: undefined } : c));
 }
 
 /** What this month comes to if it goes on as it began. `read`: its days with a reading. */
@@ -416,11 +418,13 @@ function wholeMonth({ month, energy }: Month, sales: readonly Contract[], read: 
   if (days === read.days) return `That's all for ${monthText(month)}: Helen sold the electricity until ${weekdayText(addDays(read.until, -1))}.`;
   const fees = sales.flatMap((c) => {
     const own = total(stretches(all, (day) => runs(c, day)).map(daysIn));
-    return own ? c.products.flatMap((p) => p.prices).filter((p) => p.monthly && p.unit === "€/month").map((p) => (p.price * own) / daysIn(all)) : [];
+    return own ? [c.products.flatMap((p) => p.prices).filter((p) => p.monthly && p.unit === "€/month").map((p) => (p.price * own) / daysIn(all))] : [];
   });
+  const unknown = fees.filter((of) => !of.length).length;
+  const without = !unknown ? "" : unknown === fees.length ? " without monthly fees" : " without one contract's monthly fees";
   const what = days === daysIn(all) ? `all of ${monthText(month)}` : `${datesText(sold)}, when Helen sells the electricity`;
   const changes = sales.some((c) => runs(c, today) && isExchange(c)) ? " Exchange prices change a lot, so it can go either way." : "";
-  return `Estimate for ${what}: about €${Math.round((energy / read.days) * days + total(fees))}${fees.length ? "" : " without monthly fees"}, if the other days are like the ${read.days} that were read (to ${weekdayText(addDays(read.until, -1))}).${changes}`;
+  return `Estimate for ${what}: about €${Math.round((energy / read.days) * days + total(fees.flat()))}${without}, if the other days are like the ${read.days} that were read (to ${weekdayText(addDays(read.until, -1))}).${changes}`;
 }
 
 // ── Contracts ───────────────────────────────────────
