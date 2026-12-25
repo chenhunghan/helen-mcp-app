@@ -335,6 +335,19 @@ export class Vault {
     });
   }
 
+  /** Helen said "too many requests" to this login's password. False when it did the last time too: then nobody knows if it's about the account. */
+  limitedOnce(id: string): Promise<boolean> {
+    return this.serial(async () => {
+      const again = (await this.storage.get<string>("limited")) === id;
+      await this.storage.put("limited", id);
+      return !again;
+    });
+  }
+
+  async loginWorked(): Promise<void> {
+    await this.storage.delete("limited");
+  }
+
   /** Helen didn't take this login: it's never sent again. Only the person can enter a new one. */
   refuseLogin(id: string, refused: Refusal): Promise<void> {
     return this.serial(async () => {

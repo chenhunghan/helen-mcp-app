@@ -242,8 +242,8 @@ export class Session {
     throw new HelenError("unexpected", "Helen kept leading from one address to another.");
   }
 
-  #stop(why: string): HelenError {
-    this.#stopped = new HelenError("stopped", `Helen ${why}. This program doesn't try to get around that, and sends nothing more.`);
+  #stop(why: string, limited = false): HelenError {
+    this.#stopped = new HelenError("stopped", `Helen ${why}. This program doesn't try to get around that, and sends nothing more.`, limited);
     return this.#stopped;
   }
 
@@ -273,7 +273,7 @@ export class Session {
       this.#jar.drop(TOKEN);
     }
     if (reply.headers.get("cf-mitigated")) throw this.#stop("asks for a browser");
-    if (reply.status === 429) throw this.#stop("says there were too many requests");
+    if (reply.status === 429) throw this.#stop("says there were too many requests", true);
     if (reply.status === 403 && !saysNoContract(reply)) throw this.#stop("refused");
     if (reply.status >= 500) throw new HelenError("no-answer", `Helen's service doesn't work right now (${reply.status}).`);
     return reply;

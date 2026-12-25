@@ -37,7 +37,8 @@ own copy. Copies on a computer are updated by hand.
   redirect or form that leads elsewhere ends the visit.
 - **One try for each password.** If Helen refuses it, or wants something more, it
   is deleted, and nothing is sent until the person types a new one. An outage
-  isn't a refusal. A question that finds the login ended signs in once, never
+  isn't a refusal. "Too many requests" isn't one the first time: the same password
+  is tried once more, an hour later at the earliest. A question that finds the login ended signs in once, never
   twice.
 - **Sign-ins are counted before they're made,** 4 an hour and 8 a day, those from
   the page included. Only one runs at a time.

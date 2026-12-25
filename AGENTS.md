@@ -40,6 +40,8 @@ Finnish: change both.
   `https://login.helen.fi`. The desk uses the kept one only when the renewal has
   ended or was refused. If Helen refuses it, or wants something more after it,
   the kept password is deleted (`Vault.refuseLogin`). No answer isn't a refusal.
+  Nor is a 429 the first time (`Vault.limitedOnce`): one more try, after the
+  hour's pause.
 - A sign-in is counted before it's made (`LIMITS`). It's given back only if
   Helen never answered and no password went out.
 - Change nothing at Helen. The only `POST`s are the sign-in and the renewal.
