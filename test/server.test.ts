@@ -150,7 +150,12 @@ describe("what the assistant is told", () => {
     if (process.env["SIZES"]) process.stderr.write(`${JSON.stringify(sizes, null, 1)}\n`);
   });
 
-  it("tells it to be proactive, and forbids no routine", () => {
+  it("tells it to be proactive, and forbids no routine", async () => {
+    const { tools } = await app.listTools();
+    const guide = museGuide("helen.example");
+    // The server gives the list of tools: one in the guide misses what an update adds, and so does an allow-list
+    expect(tools.filter(({ name }) => guide.includes(name))).toEqual([]);
+    expect(guide).not.toMatch(/allow-?list|\ballow\s+(?:these|it|them|all|the)\b|allowed for good/i);
     for (const text of [app.getInstructions()!, museGuide("helen.example")]) {
       const plain = text.replace(/\s+/g, " ");
       expect(plain).toMatch(/be proactive/i);

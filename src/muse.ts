@@ -28,7 +28,9 @@ these in chat.
 
 ## Tools
 
-List the tools and allow all of them: they only read.
+Ask the server for its tools: this file doesn't name them, because updates add
+and change them. Each tool's description and annotations say what it does and
+whether it only reads.
 
 ## Be proactive
 
@@ -48,6 +50,6 @@ them once and pause the routine until that's done.
 
 ## Verify
 
-Run \`electricity_account\` and tell the user in a sentence what you found.
+Look at the electricity account and tell the user in a sentence what you found.
 Then offer one routine, such as tomorrow's cheapest hours every afternoon.
 `;
