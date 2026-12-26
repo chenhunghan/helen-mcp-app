@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.4.1...helen-mcp-app-v0.4.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **muse:** leave the list of tools to the server ([#15](https://github.com/chenhunghan/helen-mcp-app/issues/15)) ([962a76f](https://github.com/chenhunghan/helen-mcp-app/commit/962a76f663ad41202dea89ef8d13d4b74f7fd8c6))
+
 ## [0.4.1](https://github.com/chenhunghan/helen-mcp-app/compare/helen-mcp-app-v0.4.0...helen-mcp-app-v0.4.1) (2026-12-25)
 
 
